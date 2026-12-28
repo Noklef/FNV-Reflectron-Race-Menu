@@ -1,6 +1,6 @@
 # Race menu for FNV / TTW: plan
 
-Status (2026-12-28): phases 0, 1 and 2 are done, tested in game at 2560x1440 (Begin Again - Plus). Phase 3 is built, not yet tested in game.
+Status (2026-12-28): phases 0 to 3 are done, tested in game at 2560x1440 (Begin Again - Plus). Next: phase 4, compatibility.
 
 ## Goal
 
@@ -99,7 +99,7 @@ How it works:
 
 Done when face and full body are both framed well for both sexes and for short and tall races.
 
-### 3. Extra controls
+### 3. Extra controls (done)
 
 - Reset slider, reset all, randomize.
 
