@@ -1,13 +1,13 @@
 {
-	"modName": "RaceMenu",
-	"displayName": "Race Menu",
+	"modName": "Reflectron",
+	"displayName": "Reflectron",
 	"description": "Skyrim-style character creation menu.",
-	"saveFile": "RaceMenu.ini",
+	"saveFile": "Reflectron.ini",
 	"minMCMVersion": 1.00,
 	"submenus": {
 		"0": {
 			"listTitle": "Settings",
-			"pageTitle": "Race Menu",
+			"pageTitle": "Reflectron",
 			"columns": 1,
 			"enable": 1,
 			"options": {

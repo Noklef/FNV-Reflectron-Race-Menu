@@ -1,9 +1,9 @@
-// Builds dist/RaceMenu.zip (zip root = game Data folder). Run: node build.js
+// Builds dist/Reflectron.zip (zip root = game Data folder). Run: node build.js
 const fs = require('fs'), path = require('path'), assert = require('assert'), { execFileSync } = require('child_process');
 
 // Device placement and camera, from FORenderedMenuRaceSex::Initialize (0x007fc970).
 // The camera looks at the model along its +Y axis; model +X is screen right, model +Z is screen up.
-// RaceMenu.dll scales the model for other FOVs (ScreenScale in racemenu.cpp).
+// Reflectron.dll scales the model for other FOVs (ScreenScale in racemenu.cpp).
 const DISTANCE = 80, FRUSTUM = 0.75, FOV = 75, TERMINAL_FOV = 0.15, MODEL_SCALE = 0.5;
 const ASPECT = 9 / 16; // shortcut: 16:9 screens only, add a variant per aspect if another one is needed
 const OVERSCAN = 1.005; // hides edge gaps at near-16:9 sizes such as 1176x664
@@ -28,7 +28,7 @@ function nif(strings, blocks) {
     i32(strings.length, Math.max(...strings.map(s => s.length))), ...strings.map(str), i32(0), ...blocks.map(b => b[1]), i32(1, 0));
 }
 
-// The lights for the character. RaceMenu.dll keeps them fixed to the camera: +X is screen right, -Y is towards the camera,
+// The lights for the character. Reflectron.dll keeps them fixed to the camera: +X is screen right, -Y is towards the camera,
 // +Z is up, and the feet are at 0. Their reach comes from the game: three times the size of the character.
 function buildLights() {
   const light = (name, at, strength, colour) =>
@@ -72,7 +72,7 @@ const FXC = 'C:/Program Files (x86)/Windows Kits/10/bin/10.0.26100.0/x64/fxc.exe
 const root = __dirname, dist = path.join(root, 'dist');
 fs.mkdirSync(dist, { recursive: true });
 execFileSync('cmd.exe', ['/c', path.join(root, 'plugin', 'build.bat')], { stdio: 'inherit' });
-const screen = buildScreen(), stage = path.join(root, 'build/stage'), zip = path.join(dist, 'RaceMenu.zip');
+const screen = buildScreen(), stage = path.join(root, 'build/stage'), zip = path.join(dist, 'Reflectron.zip');
 check(screen);
 fs.rmSync(stage, { recursive: true, force: true });
 fs.cpSync(path.join(root, 'src'), stage, { recursive: true });
@@ -80,7 +80,7 @@ for (const dir of ['Meshes/Terminals', 'Shaders/Loose', 'NVSE/Plugins']) fs.mkdi
 for (const name of ['NV_reflectron_UI', 'BarberInterface01', 'PlasticSurgeryInterface01']) fs.writeFileSync(path.join(stage, `Meshes/Terminals/${name}.NIF`), screen);
 fs.writeFileSync(path.join(stage, 'Meshes/Terminals/PlayerFaceLights01.NIF'), buildLights());
 execFileSync(FXC, ['/nologo', '/T', 'ps_2_0', '/Fo', path.join(stage, 'Shaders/Loose/ISTV.pso'), path.join(root, 'shaders/ISTV.hlsl')]);
-fs.copyFileSync(path.join(root, 'build/plugin/RaceMenu.dll'), path.join(stage, 'NVSE/Plugins/RaceMenu.dll'));
+fs.copyFileSync(path.join(root, 'build/plugin/Reflectron.dll'), path.join(stage, 'NVSE/Plugins/Reflectron.dll'));
 fs.rmSync(zip, { force: true });
 execFileSync('C:/Windows/System32/tar.exe', ['-a', '-cf', zip, '-C', stage, 'MCM', 'Menus', 'Meshes', 'Shaders', 'NVSE']);
 console.log(zip);

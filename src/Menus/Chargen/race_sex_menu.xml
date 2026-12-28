@@ -1,7 +1,7 @@
 <!-- race_sex_menu.xml: full-screen race menu. Based on the original game file.
 	At scale 1 the model shows only y 120..840 of the 1280x960 menu space, so keep everything inside _width, _top and _bottom.
 	Tile names, ids 0-5 and 100-105, and templates are used by the game code. Do not rename them.
-	Ids 200-208, 210 and 211, and user7/user8/user9 of the menu and user7/user8 of the sliders, are used by RaceMenu.dll. -->
+	Ids 200-208, 210 and 211, and user7/user8/user9 of the menu and user7/user8 of the sliders, are used by Reflectron.dll. -->
 <menu name="RaceSexMenu">
 	<class> &RaceSexMenu; </class>
 	<stackingtype> &no_click_past; </stackingtype>
@@ -14,10 +14,10 @@
 	<user0></user0>		<!-- active list number -->
 	<user1></user1>		<!-- slider bar left -->
 	<user2></user2>		<!-- slider bar right -->
-	<user6></user6>		<!-- set by RaceMenu.dll: the key hints of the open page -->
-	<user7> 0 </user7>	<!-- set by RaceMenu.dll: 0, 1 = new character, 2 = barber, 3 = surgeon -->
-	<user8> 0 </user8>	<!-- set by RaceMenu.dll: 1 = female -->
-	<user9> 1 </user9>	<!-- set by RaceMenu.dll: GUI scale. The plugin shrinks the menu by it, so the visible part gets larger in menu units -->
+	<user6></user6>		<!-- set by Reflectron.dll: the key hints of the open page -->
+	<user7> 0 </user7>	<!-- set by Reflectron.dll: 0, 1 = new character, 2 = barber, 3 = surgeon -->
+	<user8> 0 </user8>	<!-- set by Reflectron.dll: 1 = female -->
+	<user9> 1 </user9>	<!-- set by Reflectron.dll: GUI scale. The plugin shrinks the menu by it, so the visible part gets larger in menu units -->
 	<_width> <copy> 1280 </copy> <div src="me()" trait="user9"/> </_width>
 	<_top> <copy> 120 </copy> <div src="me()" trait="user9"/> </_top>
 	<_bottom> <copy> 840 </copy> <div src="me()" trait="user9"/> </_bottom>
@@ -161,7 +161,7 @@
 				<id> 200 </id>
 				<user0> 0 </user0>
 				<string> SEX </string>
-				<include src="RaceMenu\tab.xml"/>
+				<include src="Reflectron\tab.xml"/>
 				<_off> 0 </_off>
 				<visible>
 					<copy src="io()" trait="user7"/>
@@ -172,7 +172,7 @@
 				<id> 201 </id>
 				<user0> 1 </user0>
 				<string> RACE </string>
-				<include src="RaceMenu\tab.xml"/>
+				<include src="Reflectron\tab.xml"/>
 				<_off> <copy src="sibling(RSM_tab_sex)" trait="_next"/> </_off>
 				<visible>
 					<copy src="io()" trait="user7"/>
@@ -183,7 +183,7 @@
 				<id> 202 </id>
 				<user0> 2 </user0>
 				<string> FACE </string>
-				<include src="RaceMenu\tab.xml"/>
+				<include src="Reflectron\tab.xml"/>
 				<_off> <copy src="sibling(RSM_tab_race)" trait="_next"/> </_off>
 				<visible>
 					<copy src="io()" trait="user7"/>
@@ -194,7 +194,7 @@
 				<id> 203 </id>
 				<user0> 9 </user0>
 				<string> FEATURES </string>
-				<include src="RaceMenu\tab.xml"/>
+				<include src="Reflectron\tab.xml"/>
 				<_off> <copy src="sibling(RSM_tab_face)" trait="_next"/> </_off>
 				<visible>
 					<copy src="io()" trait="user7"/>
@@ -213,7 +213,7 @@
 				<id> 204 </id>
 				<user0> 19 </user0>
 				<string> SKIN TONE </string>
-				<include src="RaceMenu\tab.xml"/>
+				<include src="Reflectron\tab.xml"/>
 				<_off> <copy src="sibling(RSM_tab_features)" trait="_next"/> </_off>
 				<visible>
 					<copy src="io()" trait="user7"/>
@@ -224,7 +224,7 @@
 				<id> 205 </id>
 				<user0> 8 </user0>
 				<string> EYES </string>
-				<include src="RaceMenu\tab.xml"/>
+				<include src="Reflectron\tab.xml"/>
 				<_off> <copy src="sibling(RSM_tab_tone)" trait="_next"/> </_off>
 				<visible>
 					<copy src="io()" trait="user7"/>
@@ -235,7 +235,7 @@
 				<id> 206 </id>
 				<user0> 5 </user0>
 				<string> HAIR </string>
-				<include src="RaceMenu\tab.xml"/>
+				<include src="Reflectron\tab.xml"/>
 				<_off> <copy src="sibling(RSM_tab_eyes)" trait="_next"/> </_off>
 				<visible>
 					<copy src="io()" trait="user7"/>
@@ -246,7 +246,7 @@
 				<id> 207 </id>
 				<user0> 6 </user0>
 				<string> HAIR COLOR </string>
-				<include src="RaceMenu\tab.xml"/>
+				<include src="Reflectron\tab.xml"/>
 				<_off> <copy src="sibling(RSM_tab_hair)" trait="_next"/> </_off>
 				<visible>
 					<copy src="io()" trait="user7"/>
@@ -257,7 +257,7 @@
 				<id> 208 </id>
 				<user0> 7 </user0>
 				<string> FACIAL HAIR </string>
-				<include src="RaceMenu\tab.xml"/>
+				<include src="Reflectron\tab.xml"/>
 				<_off> <copy src="sibling(RSM_tab_hair_color)" trait="_next"/> </_off>
 				<visible>
 					<copy src="io()" trait="user7"/>

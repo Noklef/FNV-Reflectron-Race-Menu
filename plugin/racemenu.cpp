@@ -314,7 +314,7 @@ static bool(__thiscall* DoGamepad)(RaceSexMenu*, int, float);
 static void Log(const char* text) {
     static const char* mode = "w";
     FILE* f;
-    if (fopen_s(&f, "Data\\NVSE\\Plugins\\RaceMenu.log", mode)) return;
+    if (fopen_s(&f, "Data\\NVSE\\Plugins\\Reflectron.log", mode)) return;
     mode = "a";
     fprintf(f, "%s\n", text);
     fclose(f);
@@ -450,7 +450,7 @@ static void __fastcall OnNewBody(RaceSexMenu* menu) {
 }
 
 static int ReadSetting(const char* name, int standard) {  // written by MCM
-    return GetPrivateProfileIntA("General", name, standard, ".\\Data\\Config\\RaceMenu.ini");
+    return GetPrivateProfileIntA("General", name, standard, ".\\Data\\Config\\Reflectron.ini");
 }
 
 // At each opening, because lStewieAl's Tweaks (bNoAnims) puts its own call here, which always stops the character.
@@ -794,13 +794,13 @@ static void* HookSlot(int slot, void* hook) {
 
 extern "C" __declspec(dllexport) bool NVSEPlugin_Query(const NVSEInterface* nvse, PluginInfo* info) {
     info->infoVersion = 1;
-    info->name = "RaceMenu";
+    info->name = "Reflectron";
     info->version = 1;
     return !nvse->isEditor && nvse->runtimeVersion == 0x040020D0;  // 1.4.0.525
 }
 
 extern "C" __declspec(dllexport) bool NVSEPlugin_Load(const NVSEInterface*) {
-    Log("RaceMenu, built " __DATE__ " " __TIME__);
+    Log("Reflectron, built " __DATE__ " " __TIME__);
     BYTE* visibleCall = FindCall((BYTE*)0x007FB790, 621, 0x00702680);  // FORenderedMenu::Pick -> Interface_IsMenuIDVisible
     BYTE* createCall = FindCall((BYTE*)0x007AC730, 644, 0x007ACB60);   // RaceSexMenu::Create -> _Create
     if (!visibleCall || !createCall) {
