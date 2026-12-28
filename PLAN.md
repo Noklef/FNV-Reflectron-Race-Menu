@@ -1,6 +1,6 @@
 # Race menu for FNV / TTW: plan
 
-Status (2026-12-28): phases 0 and 1 are done, tested in game at 2560x1440 (Begin Again - Plus). Next: phase 2, character view.
+Status (2026-12-28): phases 0 and 1 are done, tested in game at 2560x1440 (Begin Again - Plus). Phase 2 is built, not yet tested in game.
 
 ## Goal
 
@@ -89,6 +89,12 @@ Done when a full character can be created, saved and reloaded.
 
 - Framing per category, a wider zoom range, dark background, lighting.
 
+How it works:
+- Sex and Race show the full body, all other lists show head and shoulders. The zoom range goes from the face only to the full body. The distances follow the height of the character.
+- The game's camera view is square, but its picture is 4:3, so the character looked 1.33 times too wide. The plugin sets a 4:3 view. It also shifts the view, so the character stands right of the panel and is still seen from the front.
+- `PlayerFaceLights01.NIF` holds three lights. The plugin keeps them fixed to the camera while the character turns.
+- The background colour is in the code of `Draw` (0x007FE1F0). If the plugin does not find it there, the colour stays as it was, and `RaceMenu.log` says so.
+
 Done when face and full body are both framed well for both sexes and for short and tall races.
 
 ### 3. Extra controls
@@ -107,7 +113,6 @@ Done when face and full body are both framed well for both sexes and for short a
 - The quad size depends on `fDefaultFOV` x `fRenderedTerminalFOV`. The plugin sets the size each time the menu opens.
 - The game's `ISTV.pso` shader splits the screen at u = 0.56 and enlarges the right part. The mod replaces it, so it needs Shader Loader - NVSE. Only the race menu uses this shader.
 - The mouse code repeats that split (`Pick`, 0x007FB790). `RaceMenu.dll` turns it off. If the code in memory is not as expected, the plugin changes nothing and says so in `Data\NVSE\Plugins\RaceMenu.log`.
-- The game places the character left of centre, for the old face window. Phase 2 must move it to the right of the panel.
 - Character Preset Menu may place its buttons by the old layout or hook the same functions.
 - VUI+ is a UI replacement, not a framework. An update can rename the values we use.
 
