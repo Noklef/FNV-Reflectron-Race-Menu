@@ -1,6 +1,6 @@
 # Race menu for FNV / TTW: plan
 
-Status (2026-12-28): phases 0 to 3 are done, tested in game at 2560x1440 (Begin Again - Plus). Next: phase 4, one mod.
+Status (2026-12-28): phases 0 to 3 are done, tested in game at 2560x1440 (Begin Again - Plus). Phase 4 is done. Phases 5 and 6 are built, not tested in game. Next: phase 7, body and race.
 
 ## Goal
 
@@ -20,7 +20,7 @@ Replace the Reflectron screen with a full-screen menu in the vanilla Skyrim layo
 | Presets | Character Preset Menu must keep working |
 | Controller | Basic: every option reachable and usable |
 | Setup | TTW + Vanilla UI Plus (VUI+). Personal use first, public release maybe later |
-| lStewieAl's Tweaks | Works with it, does not need it. Its settings file stays as the modlist sets it. In phase 5 our plugin decides if the character moves, not its `bNoAnims` |
+| lStewieAl's Tweaks | Works with it, does not need it. Its settings file stays as the modlist sets it. Our plugin decides if the character moves, not its `bNoAnims` |
 | Testing | The user tests in the MO2 profile "Debug Mode", then in "Begin Again - Plus" |
 
 Not planned: mirrors, tattoos, sculpting, thumbnails, search in lists, redo, before / after view.
@@ -33,9 +33,9 @@ The later phases close the gaps with the vanilla Skyrim menu.
 |---|---|---|
 | Category bar, face and body camera, zoom, rotate | Yes | None |
 | Presets, hair, facial hair, eyes, skin tone | Yes | None |
-| Sliders for nose, jaw, cheeks, mouth, brow, eyes | 31 of 56 shape sliders | Phase 6 |
-| Brow type, eye liner and shadow, lip colour | 12 of about 32 skin sliders | Phase 6, as sliders |
-| A character that moves | No | Phase 5 |
+| Sliders for nose, jaw, cheeks, mouth, brow, eyes | 53 of 56 shape sliders | None. The other 3 nearly repeat one we have |
+| Brow type, eye liner and shadow, lip colour | 31 of 33 skin sliders | None. The other 2 (eye colour) have no visible effect |
+| A character that moves | On Sex and Race | None |
 | Weight slider | No | Phase 7 |
 | Race description | No | Phase 7 |
 | Scars, dirt, complexion, war paint | No | Not planned. No game support found, needs new textures |
@@ -109,7 +109,7 @@ How it works:
 - Sex and Race show the full body, all other lists show head and shoulders. The zoom range goes from the face only to the full body. The distances follow the height of the character.
 - The game's camera view is square, but its picture is 4:3, so the character looked 1.33 times too wide. The plugin sets a 4:3 view. It also shifts the view, so the character stands right of the panel and is still seen from the front.
 - `PlayerFaceLights01.NIF` holds three lights. The plugin keeps them fixed to the camera while the character turns.
-- lStewieAl's Tweaks (`bImprovedRaceMenu`) raises the zoom limit from 1 to 6. The plugin sets it back to 1, which is the full body. Its panning with the right mouse button keeps working. Its `bNoAnims = 1` freezes the character, and Begin Again uses that setting.
+- lStewieAl's Tweaks (`bImprovedRaceMenu`) raises the zoom limit from 1 to 6. The plugin sets it back to 1, which is the full body. Its panning with the right mouse button keeps working. Its `bNoAnims = 1` freezes the character, and Begin Again uses that setting. See phase 5.
 - The background colour is in the code of `Draw` (0x007FE1F0). If the plugin does not find it there, the colour stays as it was, and `RaceMenu.log` says so.
 
 Done when face and full body are both framed well for both sexes and for short and tall races.
@@ -127,22 +127,38 @@ How it works:
 
 Done when both resets and Randomize work in game, also after a new race and after a loaded preset.
 
-### 4. One mod
+### 4. One mod (done)
 
 - FOV: done in phase 1. The plugin reads the FOV each time the menu opens. The two test mods (FOV75, FOV95) are identical.
-- Replace them with one mod that has no FOV in its name.
+- One mod, `Race Menu`, replaces them.
 - Screen shape: stays 16:9 only for now.
 
-### 5. Movement and undo
+### 5. Movement and undo (built)
 
 - The character moves on Sex and Race, and stands still for the face. This must work with every `bNoAnims` value of lStewieAl's Tweaks, without a change to its file.
 - Undo with a key and a controller button, for every change. No redo.
 
-### 6. All face sliders
+How it works:
+- The game animates the character with a call at 0x007FE545. lStewieAl's Tweaks puts its own call there. The plugin puts its call there each time the menu opens, so it has the last word.
+- Z, or Back on a controller. Y is not free: lStewieAl's Tweaks uses it to pan.
+- The plugin compares the character with the last frame. So one place finds every change, also from Character Preset Menu. It keeps 32 steps.
+- Changes less than half a second apart are one step. So a held key is one step, and so are two very fast clicks.
+- To undo a new sex or race, the plugin clicks the old one. The game then also restores the body and the race effects. The menu stays on that list.
 
-- Add the sliders that the game hides: about 25 for the shape and 20 for the skin. The names are in the game's own file, `facegen\si.ctl`.
-- Test each one first. Leave out those with no visible or a broken effect.
-- Optional: about 25 more for asymmetry, such as a crooked nose.
+Done when each kind of change can be undone in game, and the character moves only in the body view.
+
+### 6. All face sliders (built)
+
+- Add the sliders that the game hides. The names are in the game's own file, `facegen\si.ctl`.
+
+How it works:
+- 22 shape sliders in Features and 19 skin sliders in Skin tone, after the game's own. Each one was drawn on the game's male head at both ends of its range.
+- Left out: shape 10 (the same as the jaw slider), 34 (lip size in reverse), 51 (a second "sellion depth"), tone 20 and 21 (eye colour, no visible effect).
+- The skin sliders must stay in list 19. The game reads every slider in lists 10-18 as a shape slider.
+- The 26 controls for asymmetry are not used: the game's slider code only handles the symmetric ones.
+- Limits: the new names are English only.
+
+Done when the new sliders work in game for both sexes, also with reset and undo.
 
 ### 7. Body and race
 
