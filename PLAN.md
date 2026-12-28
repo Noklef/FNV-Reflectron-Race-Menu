@@ -1,6 +1,6 @@
 # Race menu for FNV / TTW: plan
 
-Status (2026-12-28): phases 0 to 3 are done, tested in game at 2560x1440 (Begin Again - Plus). Next: phase 4, any screen.
+Status (2026-12-28): phases 0 to 3 are done, tested in game at 2560x1440 (Begin Again - Plus). Next: phase 4, one mod.
 
 ## Goal
 
@@ -127,13 +127,11 @@ How it works:
 
 Done when both resets and Randomize work in game, also after a new race and after a loaded preset.
 
-### 4. Any screen
+### 4. One mod
 
-- FOV: done in phase 1. The plugin reads the FOV each time the menu opens. The two test mods (FOV75, FOV95) are identical, so one mod is enough.
-- Screen shape: today 16:9 only. Support 16:10, 4:3, 21:9 and 32:9, with nothing cut off or stretched.
-- One mod with no FOV in its name, and nothing to set.
-
-Done when the menu fills the screen and clicks land at each shape, and after a change of FOV or resolution.
+- FOV: done in phase 1. The plugin reads the FOV each time the menu opens. The two test mods (FOV75, FOV95) are identical.
+- Replace them with one mod that has no FOV in its name.
+- Screen shape: stays 16:9 only for now.
 
 ### 5. Movement and undo
 
@@ -174,5 +172,6 @@ Done when the menu fills the screen and clicks land at each shape, and after a c
 
 ## Later ideas
 
+- Other screen shapes: 16:10, 4:3, 21:9 and 32:9.
 - Show or hide the clothing, and a choice of lighting. Skyrim has neither.
 - Usable mirrors. The three vanilla models are plain scenery. Changing race or sex mid-game needs research into quests and mods first.
