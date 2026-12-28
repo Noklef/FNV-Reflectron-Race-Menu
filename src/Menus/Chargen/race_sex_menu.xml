@@ -14,6 +14,7 @@
 	<user0></user0>		<!-- active list number -->
 	<user1></user1>		<!-- slider bar left -->
 	<user2></user2>		<!-- slider bar right -->
+	<user6></user6>		<!-- set by RaceMenu.dll: the key hints of the open page -->
 	<user7> 0 </user7>	<!-- set by RaceMenu.dll: 0, 1 = new character, 2 = barber, 3 = surgeon -->
 	<user8> 0 </user8>	<!-- set by RaceMenu.dll: 1 = female -->
 	<user9> 1 </user9>	<!-- set by RaceMenu.dll: GUI scale. The plugin shrinks the menu by it, so the visible part gets larger in menu units -->
@@ -435,8 +436,7 @@
 			<width> <copy src="io()" trait="_width"/> </width>
 			<height> 2 </height>
 		</image>
-		<text name="RSM_hint_keyboard">
-			<visible> <copy src="globals()" trait="_Has360Controller"/> <eq> 0 </eq> </visible>
+		<text name="RSM_hint">
 			<systemcolor> <copy src="io()" trait="systemcolor"/> </systemcolor>
 			<depth> 2 </depth>
 			<font> 3 </font>
@@ -444,18 +444,7 @@
 			<x> <copy src="io()" trait="_width"/> <div> 2 </div> </x>
 			<y> <copy src="io()" trait="_bottom"/> <sub> 30 </sub> </y>
 			<alpha> 170 </alpha>
-			<string>Shift + Left / Right: category  |  Enter: select  |  R: reset slider  |  Z: undo  |  Drag: rotate  |  Wheel: zoom</string>
-		</text>
-		<text name="RSM_hint_controller">
-			<visible> <copy src="globals()" trait="_Has360Controller"/> <eq> 1 </eq> </visible>
-			<systemcolor> <copy src="io()" trait="systemcolor"/> </systemcolor>
-			<depth> 2 </depth>
-			<font> 3 </font>
-			<justify> &center; </justify>
-			<x> <copy src="io()" trait="_width"/> <div> 2 </div> </x>
-			<y> <copy src="io()" trait="_bottom"/> <sub> 30 </sub> </y>
-			<alpha> 170 </alpha>
-			<string>LT / RT: category  |  A: select  |  X: reset slider  |  Back: undo  |  B: back  |  Right stick: rotate and zoom</string>
+			<string> <copy src="io()" trait="user6"/> </string>
 		</text>
 	</rect> <!-- NOGLOW_BRANCH -->
 

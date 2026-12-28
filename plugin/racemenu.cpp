@@ -106,6 +106,17 @@ struct History {
     }
 };
 
+// The line of key hints: only the keys that do something on this page. Lists from 20 up belong to Character Preset Menu.
+static void WriteHint(char (&text)[200], int list, bool controller, bool canPan) {
+    const bool ours = list < 20, sliders = list == 6 || (list >= 10 && ours);
+    sprintf_s(text, controller ? "%s%s%s%sRight stick: rotate and zoom%s" : "%s%s%s%sDrag: rotate%s  |  Wheel: zoom",
+              !ours ? "" : controller ? "LT / RT: category  |  " : "Shift + Left / Right: category  |  ",
+              sliders ? controller ? "X: reset  |  " : "R: reset  |  " : controller ? "A: select  |  " : "Enter: select  |  ",
+              !ours ? "" : controller ? "Back: undo  |  " : "Z: undo  |  ",
+              controller && TabList(list) != list ? "B: back  |  " : "",
+              !canPan ? "" : controller ? "  |  Y + right stick: move" : "  |  Right-drag: move");
+}
+
 struct Tile;
 struct Option { Tile* tile; int type; void* data; };
 struct OptionNode { OptionNode *next, *previous; Option* option; };
@@ -199,6 +210,15 @@ int main() {
     Check(order(0, 3, 1, 2), "a slider moves up");
     MoveLastBelow(&list, 1);
     Check(order(0, 3, 1, 2), "a slider that is in place stays");
+    char hint[200];
+    WriteHint(hint, 5, false, false);
+    Check(!strcmp(hint, "Shift + Left / Right: category  |  Enter: select  |  Z: undo  |  Drag: rotate  |  Wheel: zoom"), "hint, hair");
+    WriteHint(hint, 14, false, true);
+    Check(!strcmp(hint, "Shift + Left / Right: category  |  R: reset  |  Z: undo  |  Drag: rotate  |  Right-drag: move  |  Wheel: zoom"), "hint, nose");
+    WriteHint(hint, 14, true, true);
+    Check(!strcmp(hint, "LT / RT: category  |  X: reset  |  Back: undo  |  B: back  |  Right stick: rotate and zoom  |  Y + right stick: move"), "hint, controller");
+    WriteHint(hint, 0x60, false, false);
+    Check(!strcmp(hint, "Enter: select  |  Drag: rotate  |  Wheel: zoom"), "hint, presets");
     puts("selftest ok");
 }
 #else
@@ -229,7 +249,7 @@ struct RaceSexMenu {
 };
 static_assert(offsetof(RaceSexMenu, back) == 0x88 && offsetof(RaceSexMenu, start) == 0xA0 && offsetof(RaceSexMenu, dragX) == 0xB8 && offsetof(RaceSexMenu, active) == 0xC4 && offsetof(Object, scale) == 0x64 && offsetof(RaceSexMenu, npc) == 0xD8 && offsetof(RaceSexMenu, lastList) == 0x120, "layout");
 
-enum { kY = 0xFA2, kID = 0xFAA, kVisible = 0xFA3, kString = 0xFC4, kHeight = 0xFB0, kClickSound = 0xFCB, kUser0 = 0x1004, kUser5 = 0x1009, kUser7 = 0x100B, kUser8 = 0x100C, kUser9 = 0x100D };
+enum { kY = 0xFA2, kID = 0xFAA, kVisible = 0xFA3, kString = 0xFC4, kHeight = 0xFB0, kClickSound = 0xFCB, kUser0 = 0x1004, kUser5 = 0x1009, kUser6 = 0x100A, kUser7 = 0x100B, kUser8 = 0x100C, kUser9 = 0x100D };
 enum { kFirstTabID = 200, kNumTabs = 9, kResetID = 210, kUndoID = 211 };
 enum { kMale = 21, kFemale = 22, kRace = 23, kPreset = 24, kAge = 26, kHairPreset = 29, kRed = 30, kBlue = 32, kShape = 34, kTone = 35, kResetAll = 36 };  // option types. The last one is ours
 enum { kRight = 3, kLeft = 4, kBack = 6, kX = 11, kLT = 13, kRT = 14 };  // the game sends Shift + Left / Right as LT / RT
@@ -753,6 +773,11 @@ static void __fastcall OnIdle(RaceSexMenu* menu, void*) {
     // Every frame, because SetActiveList shows it again, also for the list that is already open.
     if (list && list < 20 && TabList(list) == list) SetFloat(menu->back, kVisible, 0, true);
     SetFloat(menu->root, kUser8, GetSex(menu->npc) == 1 ? 1.0f : 0.0f, true);
+    char hint[200];
+    const bool canPan = previousUpdate && *(DWORD*)&previousUpdate != 0x00974D90;  // the game's own function there does not pan
+    WriteHint(hint, list, HasController(), canPan);
+    const char* shown = GetString(menu->root, kUser6);
+    if (!shown || strcmp(shown, hint)) SetString(menu->root, kUser6, hint, true);
     DoIdle(menu);
     UpdateView(menu, list);
 }
