@@ -1,5 +1,6 @@
 // xNVSE plugin for the full-screen race menu. Game addresses: FalloutNV.exe 1.4.0.525, from fnv_decomp.
 #include <windows.h>
+#include <d3d9.h>
 #include <initializer_list>
 #include <math.h>
 #include <stdio.h>
@@ -36,6 +37,14 @@ static const float kBodyHeight = 128;
 static const float kFaceZoom = 0.125f, kBodyZoom = 1;         // one wheel step is 0.125
 static const float kLens = 0.5f;                              // half the picture width at distance 1
 static const float kShift = (830 - 640) / 640.0f;             // x 380..1280 is free, so the character stands at x 830
+
+// Places the world camera, which looks north, so that it shows the character like the studio camera does. The studio camera is at 0 and has
+// the character at "studio". In the world the character is at "place". lens = half the picture width at distance 1.
+static void PlaceCamera(const float studio[3], const float place[3], float lens, float (&camera)[3]) {
+    camera[0] = place[0] - studio[0] - kShift * kLens * studio[1];  // the world camera has no shifted picture, so it stands to the left
+    camera[1] = place[1] - studio[1] * kLens / lens;
+    camera[2] = place[2] - studio[2];
+}
 
 // Finds the one place in the code that loads a float constant, by address or as part of the instruction. Returns 0 unless there is exactly one.
 static BYTE* FindConstant(BYTE* code, DWORD size, float value) {
@@ -160,6 +169,12 @@ int main() {
         const float top = 480 - (v.high - centre) * kBodyHeight / half * 640, bottom = 480 - (v.low - centre) * kBodyHeight / half * 640;
         Check(top > 172 && bottom < 796, v.what);
     }
+    const float studio[3] = {0, 300, -60}, place[3] = {1000, 2000, 500};
+    float camera[3];
+    PlaceCamera(studio, place, 1.09f, camera);
+    const float distance = place[1] - camera[1];
+    Check(fabsf((place[0] - camera[0]) / (distance * 1.09f) - kShift) < 1e-4f && camera[2] == 560, "world camera shows the character right of the panel");
+    Check(fabsf(distance * 1.09f - studio[1] * kLens) < 1e-2f, "world camera shows the same width as the studio");
     static float constant = 0.161f;
     BYTE load[24];
     memset(load, 0x90, sizeof load);
@@ -224,8 +239,8 @@ int main() {
 #else
 struct Object { BYTE pad00[0x34]; float rotate[3][3], translate[3], scale; };  // NiAVObject, relative to its parent
 struct Frustum { float left, right, top, bottom, nearPlane, farPlane; bool ortho; };
-struct Camera { BYTE pad00[0xDC]; Frustum frustum; };
-struct RenderedMenu { BYTE pad00[0x100]; Object* scene; Camera* camera; Object* lights; };
+struct Camera { BYTE pad00[0x68]; float rotate[3][3], translate[3]; BYTE pad98[0xDC - 0x98]; Frustum frustum; };  // rotate and translate are in the world
+struct RenderedMenu { BYTE pad00[0x100]; Object* scene; Camera* camera; Object* lights; void** worldParent; float worldPlace[3]; };  // the last two: where the character was
 struct Setting { void* vtable; float value; const char* name; };
 struct FormList { void* form; FormList* next; };
 struct RaceSexMenu {
@@ -247,6 +262,7 @@ struct RaceSexMenu {
     BYTE padDC[0x120 - 0xDC];
     int lastList;           // 0x120, the list where the next button is DONE
 };
+static_assert(offsetof(Camera, frustum) == 0xDC && offsetof(RenderedMenu, worldPlace) == 0x110, "layout");
 static_assert(offsetof(RaceSexMenu, back) == 0x88 && offsetof(RaceSexMenu, start) == 0xA0 && offsetof(RaceSexMenu, dragX) == 0xB8 && offsetof(RaceSexMenu, active) == 0xC4 && offsetof(Object, scale) == 0x64 && offsetof(RaceSexMenu, npc) == 0xD8 && offsetof(RaceSexMenu, lastList) == 0x120, "layout");
 
 enum { kY = 0xFA2, kID = 0xFAA, kVisible = 0xFA3, kString = 0xFC4, kHeight = 0xFB0, kClickSound = 0xFCB, kUser0 = 0x1004, kUser5 = 0x1009, kUser6 = 0x100A, kUser7 = 0x100B, kUser8 = 0x100C, kUser9 = 0x100D };
@@ -303,6 +319,15 @@ static const auto GetFace = (FaceMatrix*(__thiscall*)(void*))0x00601800;
 static const auto CopyHeadData = (void(__thiscall*)(void*, void*))0x00603790;
 static const auto ShowMessageBox = (bool(__cdecl*)(const char*, int, int, void(__cdecl*)(), int, int, float, float, ...))0x00703E80;
 static const auto GetMessageButton = (char(__cdecl*)())0x00703FA0;
+static const auto DrawWorldPicture = (void(__thiscall*)(void*))0x00871DC0;  // Main::RenderMenuBackground
+static const auto GetSceneNode = (void**(__cdecl*)(int))0x00450B80;  // 0 = the world, 3 = the studio
+static const auto GetPlayer3D = (Object*(__thiscall*)(void*, bool))0x00950BB0;  // true = first person
+static const auto IsHidden = (bool(__thiscall*)(Object*))0x00456610;
+static const auto SetHidden = (void(__thiscall*)(Object*, bool))0x00450F90;
+static const auto QueueLighting = (void(__thiscall*)(void*, Object*, bool))0x00B5D9F0;
+static const auto UpdateCameraMatrix = (void(__thiscall*)(Camera*))0x00A70BA0;
+static void(__thiscall* DrawTiles)(void*, void*, int, BYTE*);
+static void(__thiscall* CloseRendered)(RenderedMenu*);
 
 static RaceSexMenu*& theMenu = *(RaceSexMenu**)0x011DA634;
 static void** const kVtable = (void**)0x01075974;
@@ -427,6 +452,96 @@ static void UpdateView(RaceSexMenu* menu, int list) {
     if (!memcmp(rendered->lights->rotate, back, sizeof back)) return;
     memcpy(rendered->lights->rotate, back, sizeof back);
     Update(rendered->lights);
+}
+
+static void*& Parent(Object* object) { return *(void**)((BYTE*)object + 0x18); }
+// NiNode::AttachChild, which also takes the child away from its old parent.
+static void Attach(void** parent, Object* child) { (*(void(__thiscall***)(void*, Object*, bool))parent)[0x37](parent, child, true); }
+
+static bool inWorld;  // the world picture of this frame is ready
+
+// Spike: puts the character in the world and draws the world as seen by a camera in front of it.
+// shortcut: the camera always looks north and goes through walls, handle both if the in-world view is kept.
+static void DrawWorld(RaceSexMenu* menu) {
+    inWorld = false;
+    RenderedMenu* rendered = GetRenderedMenu(GetInterface());
+    BYTE* graph = *(BYTE**)0x011DEB7C;  // the scene graph of the world
+    Camera* camera = graph ? *(Camera**)(graph + 0xAC) : 0;
+    if (!DrawTiles || !CloseRendered || !camera || !menu->scene || !rendered || rendered->scene != menu->scene || !rendered->worldParent) return;
+    const bool moved = Parent(menu->scene) != rendered->worldParent;
+    if (moved) Attach(rendered->worldParent, menu->scene);
+    void* player = *(void**)0x011DEA3C;
+    float studio[3], cameraRotate[3][3], cameraPlace[3];
+    memcpy(studio, menu->scene->translate, sizeof studio);  // zoom and panning keep working with this one
+    memcpy(cameraRotate, camera->rotate, sizeof cameraRotate);
+    memcpy(cameraPlace, camera->translate, sizeof cameraPlace);
+
+    memcpy(menu->scene->translate, rendered->worldPlace, sizeof studio);
+    Update(menu->scene);
+    if (moved) {
+        const float *wanted = rendered->worldPlace, *place = ((Camera*)menu->scene)->translate;  // every scene object has its world place there
+        char text[128];
+        sprintf_s(text, "in world: character at %g %g %g, wanted %g %g %g, lens %g", place[0], place[1], place[2], wanted[0], wanted[1], wanted[2], camera->frustum.right);
+        Log(text);
+    }
+    QueueLighting(GetSceneNode(0), GetPlayer3D(player, false), false);  // the menu keeps giving the character the lights of the studio
+    static const float north[3][3] = {{0, 0, 1}, {1, 0, 0}, {0, 1, 0}};  // columns: forward, up, right
+    memcpy(camera->rotate, north, sizeof north);
+    PlaceCamera(studio, rendered->worldPlace, camera->frustum.right, camera->translate);
+    UpdateCameraMatrix(camera);
+    Object* arms = GetPlayer3D(player, true);
+    const bool hidden = !arms || IsHidden(arms);
+    if (!hidden) SetHidden(arms, true);
+
+    DrawWorldPicture(*(void**)0x011DEA0C);
+
+    if (!hidden) SetHidden(arms, false);
+    memcpy(camera->rotate, cameraRotate, sizeof cameraRotate);
+    memcpy(camera->translate, cameraPlace, sizeof cameraPlace);
+    UpdateCameraMatrix(camera);
+    memcpy(menu->scene->translate, studio, sizeof studio);
+    inWorld = true;
+}
+
+static IDirect3DSurface9* GetSurface(BYTE* rendered) {  // of a BSRenderedTexture. The caller releases it
+    BYTE* texture = rendered ? *(BYTE**)(rendered + 0x30) : 0;
+    BYTE* data = texture ? *(BYTE**)(texture + 0x24) : 0;
+    IDirect3DTexture9* direct3d = data ? *(IDirect3DTexture9**)(data + 0x64) : 0;
+    IDirect3DSurface9* surface = 0;
+    if (direct3d) direct3d->GetSurfaceLevel(0, &surface);
+    return surface;
+}
+
+// FORenderedMenuRaceSex::Draw -> FORenderedMenu::Draw: the picture of the studio is done, the menu comes on top. Puts the world picture there.
+static void __fastcall OnDrawTiles(void* rendered, void*, void* target, int clear, BYTE* picture) {
+    if (inWorld) {
+        IDirect3DSurface9 *from = GetSurface(*(BYTE**)0x011DED3C), *to = GetSurface(picture);
+        HRESULT result = E_FAIL;
+        IDirect3DDevice9* device;
+        if (from && to && SUCCEEDED(to->GetDevice(&device))) {
+            D3DSURFACE_DESC size;
+            to->GetDesc(&size);
+            const RECT visible = {0, (LONG)size.Height / 8, (LONG)size.Width, (LONG)size.Height * 7 / 8};  // the picture is 4:3, the screen shows 16:9 of it
+            result = device->StretchRect(from, 0, to, &visible, D3DTEXF_LINEAR);
+            device->Release();
+        }
+        if (from) from->Release();
+        if (to) to->Release();
+        static HRESULT logged = S_FALSE;
+        if (result != logged) {
+            char text[64];
+            sprintf_s(text, "world picture: %08X", (DWORD)(logged = result));  // 0 = shown
+            Log(text);
+        }
+    }
+    DrawTiles(rendered, target, clear, picture);
+}
+
+// The game takes the character out of the studio when the menu closes, so the scene must be there.
+static void __fastcall OnCloseRendered(RenderedMenu* rendered) {
+    inWorld = false;
+    if (rendered->scene && Parent(rendered->scene) != GetSceneNode(3)) Attach(GetSceneNode(3), rendered->scene);
+    CloseRendered(rendered);
 }
 
 // lStewieAl's Tweaks (bImprovedRaceMenu) raises the zoom limit from 1, for the original view. It writes "push [its limit]" in two places.
@@ -784,6 +899,7 @@ static void __fastcall OnIdle(RaceSexMenu* menu, void*) {
     if (!shown || strcmp(shown, hint)) SetString(menu->root, kUser6, hint, true);
     DoIdle(menu);
     UpdateView(menu, list);
+    DrawWorld(menu);
 }
 
 // The mouse half of the screen split in the original ISTV shader: while the race menu (0x40C) is open, FORenderedMenu::Pick
@@ -827,6 +943,14 @@ extern "C" __declspec(dllexport) bool NVSEPlugin_Load(const NVSEInterface*) {
     BYTE* bodyCall = FindCall((BYTE*)0x007B25A0, 0x220, 0x007B1AE0);  // RaceSexMenu::UpdatePlayerBody -> NiUpdatePlayer3D
     if (bodyCall) Write(bodyCall + 1, (DWORD)&OnNewBody - (DWORD)(bodyCall + 5));
     else Log("without animation, a new body may miss its pose: the game code is not as expected");
+    BYTE* tilesCall = FindCall((BYTE*)0x007FE1F0, 743, 0x007FBA00);  // FORenderedMenuRaceSex::Draw -> FORenderedMenu::Draw
+    void** closeSlot = (void**)0x01075A20;                           // FORenderedMenuRaceSex::OnMenuClose
+    if (tilesCall && *closeSlot == (void*)0x007FDF40) {
+        *(DWORD*)&DrawTiles = 0x007FBA00;
+        *(DWORD*)&CloseRendered = 0x007FDF40;
+        Write(tilesCall + 1, (DWORD)&OnDrawTiles - (DWORD)(tilesCall + 5));
+        Write(closeSlot, (DWORD)&OnCloseRendered);
+    } else Log("studio instead of the world: the game code is not as expected");
     *(void**)&DoClick = HookSlot(kDoClick, &OnClick);
     *(void**)&DoStillDown = HookSlot(kDoStillDown, &OnDrag);
     *(void**)&DoIdle = HookSlot(kDoIdle, &OnIdle);
