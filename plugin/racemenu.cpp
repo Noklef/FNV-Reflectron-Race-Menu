@@ -230,6 +230,7 @@ static const auto UpdateObject = (void(__thiscall*)(void*, void*))0x00A59C60;
 static const auto CreateLists = (void(__thiscall*)(RaceSexMenu*, int))0x007ACB60;  // RaceSexMenu::_Create
 
 static const auto AddOption = (Option*(__thiscall*)(OptionList*, const char*, int))0x007B3B80;
+static const auto AddSlider = (Option*(__thiscall*)(OptionList*, const char*, int, int, int, int, float))0x007B3CA0;
 static const auto SetValue = (bool(__thiscall*)(Option*, int))0x007B3760;
 static const auto GetValue = (int(__thiscall*)(Option*))0x007B3740;
 static const auto SliderRelease = (void(__thiscall*)(RaceSexMenu*))0x007B4B50;
@@ -542,6 +543,33 @@ static void Undo(RaceSexMenu* menu) {
     for (OptionList* list : menu->lists) UpdateSelection(list);
 }
 
+// The face controls of the game (facegen\si.ctl) that its own menu leaves out, by their number in that file.
+// Not here: shape 10, 34 and 51, which do nearly the same as others, and tone 20 and 21, the colour of the eyes, which has no visible effect.
+static const struct { int list, type, control; const char* name; } kMoreSliders[] = {
+    {10, kShape, 22, "Round/Gaunt"}, {10, kShape, 19, "Brow-Nose-Chin Ratio"}, {10, kShape, 20, "Forehead-Nose Ratio"},
+    {11, kShape, 55, "Temples Thin/Wide"},
+    {13, kShape, 17, "Tilt Inward/Outward"},
+    {14, kShape, 42, "Bridge Short/Long"}, {14, kShape, 46, "Nostrils Small/Large"}, {14, kShape, 48, "Concave/Convex"},
+    {14, kShape, 50, "Sellion Depth"}, {14, kShape, 52, "Sellion Thin/Wide"}, {14, kShape, 54, "Tilt Down/Up"},
+    {15, kShape, 31, "Drawn/Pursed"}, {15, kShape, 32, "Happy/Sad"}, {15, kShape, 33, "High/Low"}, {15, kShape, 36, "Puckered/Retracted"},
+    {15, kShape, 37, "Protruding/Retracted"}, {15, kShape, 38, "Tilt Up/Down"}, {15, kShape, 40, "Chin Distance"},
+    {16, kShape, 5, "Thin/Wide"}, {16, kShape, 7, "Round/Gaunt"},
+    {18, kShape, 12, "Small/Large"}, {18, kShape, 14, "Wide/Thin"},
+    {19, kTone, 10, "Eyebrows Low/High"}, {19, kTone, 11, "Eyebrows Thick/Thin"}, {19, kTone, 12, "Eyebrows Fine/Full"},
+    {19, kTone, 15, "Eyebrows Upper"}, {19, kTone, 13, "Eyebrows Lower"}, {19, kTone, 14, "Eyebrows Outer"},
+    {19, kTone, 16, "Eyelids Light/Dark"}, {19, kTone, 17, "Eyelids Pale/Red"}, {19, kTone, 19, "Eyeshadow"}, {19, kTone, 7, "Eye Sockets Bruised"},
+    {19, kTone, 23, "Lipstick Red/Blue"}, {19, kTone, 24, "Lipstick Blue/Red"}, {19, kTone, 25, "Smile Lines"}, {19, kTone, 26, "Nostrils"},
+    {19, kTone, 1, "Beard Light/Dark"}, {19, kTone, 0, "Beard Flushed/Pale"}, {19, kTone, 2, "Beard Cheeks"}, {19, kTone, 4, "Beard Goatee"},
+    {19, kTone, 32, "Green Tint"},
+};
+
+static void AddMoreSliders(RaceSexMenu* menu) {
+    const int low = (int)(((Setting*)0x011DA6A4)->value * 10), high = (int)(((Setting*)0x011DA6DC)->value * 10);  // fRSMFaceSliderDefaultMin, Max
+    for (const auto& slider : kMoreSliders)
+        if (Option* option = AddSlider(menu->lists[slider.list], slider.name, slider.type, low, high, 0, 0.25f)) option->data = (void*)slider.control;
+    SyncSliders(menu);
+}
+
 static void __fastcall OnCreateLists(RaceSexMenu* menu, void*, int context) {
     FitScreen();
     LimitZoom();
@@ -551,6 +579,7 @@ static void __fastcall OnCreateLists(RaceSexMenu* menu, void*, int context) {
     history.count = 0;
     Option* option = AddOption(menu->lists[2], "Reset all sliders", kResetAll);
     resetAll = option ? option->tile : 0;
+    AddMoreSliders(menu);
     cameraReady = false;
     view = context < 2;  // the barber and surgeon start with a face list
     placedHeight = -1;
