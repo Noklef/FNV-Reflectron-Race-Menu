@@ -19,6 +19,15 @@
 					"vars": [ { "configINI": "General:bAnimate", "default": 1 } ],
 					"textOff": "Off",
 					"textOn": "On"
+				},
+				"2": {
+					"title": "GUI scale",
+					"type": 2,
+					"enable": 1,
+					"suffix": "%",
+					"mouse": "The size of the text, lists and buttons in the race menu. A change works the next time the race menu opens.",
+					"vars": [ { "configINI": "General:iGuiScale", "default": 80 } ],
+					"scale": { "valueDecimal": 0, "valueIncrement": 5, "valueMin": 60, "valueMax": 100, "suffix": "%" }
 				}
 			}
 		}

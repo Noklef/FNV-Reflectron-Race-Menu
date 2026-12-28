@@ -1,7 +1,7 @@
 <!-- race_sex_menu.xml: full-screen race menu. Based on the original game file.
-	The model shows only y 120..840 of the 1280x960 menu space, so keep everything inside that range.
+	At scale 1 the model shows only y 120..840 of the 1280x960 menu space, so keep everything inside _width, _top and _bottom.
 	Tile names, ids 0-5 and 100-105, and templates are used by the game code. Do not rename them.
-	Ids 200-208, 210 and 211, and user7/user8 of the menu and of the sliders, are used by RaceMenu.dll. -->
+	Ids 200-208, 210 and 211, and user7/user8/user9 of the menu and user7/user8 of the sliders, are used by RaceMenu.dll. -->
 <menu name="RaceSexMenu">
 	<class> &RaceSexMenu; </class>
 	<stackingtype> &no_click_past; </stackingtype>
@@ -16,6 +16,10 @@
 	<user2></user2>		<!-- slider bar right -->
 	<user7> 0 </user7>	<!-- set by RaceMenu.dll: 0, 1 = new character, 2 = barber, 3 = surgeon -->
 	<user8> 0 </user8>	<!-- set by RaceMenu.dll: 1 = female -->
+	<user9> 1 </user9>	<!-- set by RaceMenu.dll: GUI scale. The plugin shrinks the menu by it, so the visible part gets larger in menu units -->
+	<_width> <copy> 1280 </copy> <div src="me()" trait="user9"/> </_width>
+	<_top> <copy> 120 </copy> <div src="me()" trait="user9"/> </_top>
+	<_bottom> <copy> 840 </copy> <div src="me()" trait="user9"/> </_bottom>
 
 	<_PCButton_R> RSM_reset_slider </_PCButton_R>	<!-- the game clicks this tile when R is pressed -->
 	<_PCButton_Z> RSM_undo </_PCButton_Z>
@@ -37,7 +41,7 @@
 	<rect name="NOGLOW_BRANCH">
 		<id> &noglow_branch; </id>
 		<width> 340 </width>
-		<height> 584 </height>
+		<height> <copy src="io()" trait="_bottom"/> <sub src="io()" trait="_top"/> <sub> 136 </sub> </height>
 		<locus> &true; </locus>
 
 		<!-- ===== BACKGROUND TEXTURE ===== -->
@@ -52,15 +56,15 @@
 			
 			<depth> 1 </depth>
 			<x> 40 </x>
-			<y> 196 </y>
+			<y> <copy src="io()" trait="_top"/> <add> 76 </add> </y>
 			<width> <copy src="parent()" trait="width"/> </width>
 			<height> <copy src="parent()" trait="height"/> </height>
 
 			<_top_bound> 50 </_top_bound>
-			<_bot_bound> 522 </_bot_bound>
+			<_bot_bound> <copy src="me()" trait="height"/> <sub> 62 </sub> </_bot_bound>
 			<!-- centers the category bar on the screen -->
 			<_tab_start>
-				<copy> 1280 </copy>
+				<copy src="io()" trait="_width"/>
 				<sub src="child(RSM_tab_beard)" trait="_next"/>
 				<div> 2 </div>
 				<sub src="me()" trait="x"/>
@@ -99,7 +103,7 @@
 				<texatlas> Interface\InterfaceShared.tai </texatlas>
 				<depth> 1 </depth>
 				<x> 0 </x>
-				<y> 582 </y>
+				<y> <copy src="parent()" trait="height"/> <sub> 2 </sub> </y>
 				<width> 340 </width>
 				<height> 2 </height>
 			</image>
@@ -108,7 +112,7 @@
 				<texatlas> Interface\InterfaceShared.tai </texatlas>
 				<depth> 1 </depth>
 				<x> 0 </x>
-				<y> 462 </y>
+				<y> <copy src="parent()" trait="height"/> <sub> 122 </sub> </y>
 				<width> 2 </width>
 				<height> 120 </height>
 			</image>
@@ -117,7 +121,7 @@
 				<texatlas> Interface\InterfaceShared.tai </texatlas>
 				<depth> 1 </depth>
 				<x> 338 </x>
-				<y> 462 </y>
+				<y> <copy src="parent()" trait="height"/> <sub> 122 </sub> </y>
 				<width> 2 </width>
 				<height> 120 </height>
 			</image>
@@ -127,7 +131,7 @@
 				<alpha> 90 </alpha>
 				<depth> 1 </depth>
 				<x> 14 </x>
-				<y> 528 </y>
+				<y> <copy src="parent()" trait="height"/> <sub> 56 </sub> </y>
 				<width> 312 </width>
 				<height> 1 </height>
 			</image>
@@ -140,7 +144,7 @@
 				<alpha> 210 </alpha>
 				<x> -40 </x>
 				<y> -76 </y>
-				<width> 1280 </width>
+				<width> <copy src="io()" trait="_width"/> </width>
 				<height> 52 </height>
 			</image>
 			<image name="RSM_strip_top_line">
@@ -149,7 +153,7 @@
 				<depth> 1 </depth>
 				<x> -40 </x>
 				<y> -24 </y>
-				<width> 1280 </width>
+				<width> <copy src="io()" trait="_width"/> </width>
 				<height> 2 </height>
 			</image>
 			<hotrect name="RSM_tab_sex">
@@ -344,7 +348,7 @@
 				<clicksound> UIPipBoyMode </clicksound>
 				<repeatvertical> &true; </repeatvertical>  <!-- for moving up from button into list -->
 				<_x> <copy src="me()" trait="_indent"/> </_x>
-				<_y> 536 </_y>
+				<_y> <copy src="parent()" trait="height"/> <sub> 48 </sub> </_y>
 				<_box_visible> &false; </_box_visible>
 				<_InheritBrightness> &false; </_InheritBrightness>
 				<_horbuf> 10 </_horbuf>
@@ -384,9 +388,9 @@
 			<id> 1 </id>
 			<target> &true; </target>
 			<x> 400 </x>
-			<y> 176 </y>
-			<width> 880 </width>
-			<height> 616 </height>
+			<y> <copy src="io()" trait="_top"/> <add> 56 </add> </y>
+			<width> <copy src="io()" trait="_width"/> <sub> 400 </sub> </width>
+			<height> <copy src="io()" trait="_bottom"/> <sub src="io()" trait="_top"/> <sub> 104 </sub> </height>
 			<depth> 100 </depth>
 		</hotrect>
 
@@ -417,8 +421,8 @@
 			<alpha> 210 </alpha>
 			<depth> 1 </depth>
 			<x> 0 </x>
-			<y> 796 </y>
-			<width> 1280 </width>
+			<y> <copy src="io()" trait="_bottom"/> <sub> 44 </sub> </y>
+			<width> <copy src="io()" trait="_width"/> </width>
 			<height> 44 </height>
 		</image>
 		<image name="RSM_strip_bottom_line">
@@ -427,8 +431,8 @@
 			<systemcolor> <copy src="io()" trait="systemcolor"/> </systemcolor>
 			<depth> 2 </depth>
 			<x> 0 </x>
-			<y> 794 </y>
-			<width> 1280 </width>
+			<y> <copy src="io()" trait="_bottom"/> <sub> 46 </sub> </y>
+			<width> <copy src="io()" trait="_width"/> </width>
 			<height> 2 </height>
 		</image>
 		<text name="RSM_hint_keyboard">
@@ -437,8 +441,8 @@
 			<depth> 2 </depth>
 			<font> 3 </font>
 			<justify> &center; </justify>
-			<x> 640 </x>
-			<y> 810 </y>
+			<x> <copy src="io()" trait="_width"/> <div> 2 </div> </x>
+			<y> <copy src="io()" trait="_bottom"/> <sub> 30 </sub> </y>
 			<alpha> 170 </alpha>
 			<string>Shift + Left / Right: category  |  Enter: select  |  R: reset slider  |  Z: undo  |  Drag: rotate  |  Wheel: zoom</string>
 		</text>
@@ -448,8 +452,8 @@
 			<depth> 2 </depth>
 			<font> 3 </font>
 			<justify> &center; </justify>
-			<x> 640 </x>
-			<y> 810 </y>
+			<x> <copy src="io()" trait="_width"/> <div> 2 </div> </x>
+			<y> <copy src="io()" trait="_bottom"/> <sub> 30 </sub> </y>
 			<alpha> 170 </alpha>
 			<string>LT / RT: category  |  A: select  |  X: reset slider  |  Back: undo  |  B: back  |  Right stick: rotate and zoom</string>
 		</text>

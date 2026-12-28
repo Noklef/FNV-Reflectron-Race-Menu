@@ -171,7 +171,7 @@ int main() {
 }
 #else
 struct Tile;
-struct Object { BYTE pad00[0x34]; float rotate[3][3]; };  // NiAVObject, relative to its parent
+struct Object { BYTE pad00[0x34]; float rotate[3][3], translate[3], scale; };  // NiAVObject, relative to its parent
 struct Frustum { float left, right, top, bottom, nearPlane, farPlane; bool ortho; };
 struct Camera { BYTE pad00[0xDC]; Frustum frustum; };
 struct RenderedMenu { BYTE pad00[0x100]; Object* scene; Camera* camera; Object* lights; };
@@ -190,7 +190,8 @@ struct RaceSexMenu {
     Tile *back, *next;      // 0x88, 0x8C
     BYTE pad90[0xA0 - 0x90];
     float start[3], end[3]; // 0xA0, 0xAC, where the character stands at zoom 0 and 1. The third value is a fraction of its height
-    BYTE padB8[0xC4 - 0xB8];
+    float dragX;            // 0xB8, the mouse x where a drag started
+    BYTE padBC[0xC4 - 0xBC];
     Option* active;         // 0xC4, the slider that the mouse moves, or the one for SliderRelease
     float zoomTarget, zoomSpeed, zoom;  // 0xC8
     Object* scene;          // 0xD4, holds the character and its lights
@@ -198,20 +199,22 @@ struct RaceSexMenu {
     BYTE padDC[0x120 - 0xDC];
     int lastList;           // 0x120, the list where the next button is DONE
 };
-static_assert(offsetof(RaceSexMenu, back) == 0x88 && offsetof(RaceSexMenu, start) == 0xA0 && offsetof(RaceSexMenu, active) == 0xC4 && offsetof(RaceSexMenu, npc) == 0xD8 && offsetof(RaceSexMenu, lastList) == 0x120, "layout");
+static_assert(offsetof(RaceSexMenu, back) == 0x88 && offsetof(RaceSexMenu, start) == 0xA0 && offsetof(RaceSexMenu, dragX) == 0xB8 && offsetof(RaceSexMenu, active) == 0xC4 && offsetof(Object, scale) == 0x64 && offsetof(RaceSexMenu, npc) == 0xD8 && offsetof(RaceSexMenu, lastList) == 0x120, "layout");
 
-enum { kID = 0xFAA, kVisible = 0xFA3, kString = 0xFC4, kClickSound = 0xFCB, kUser0 = 0x1004, kUser5 = 0x1009, kUser7 = 0x100B, kUser8 = 0x100C };
+enum { kID = 0xFAA, kVisible = 0xFA3, kString = 0xFC4, kClickSound = 0xFCB, kUser0 = 0x1004, kUser5 = 0x1009, kUser7 = 0x100B, kUser8 = 0x100C, kUser9 = 0x100D };
 enum { kFirstTabID = 200, kNumTabs = 9, kResetID = 210, kUndoID = 211 };
 enum { kMale = 21, kFemale = 22, kRace = 23, kPreset = 24, kAge = 26, kHairPreset = 29, kRed = 30, kBlue = 32, kShape = 34, kTone = 35, kResetAll = 36 };  // option types. The last one is ours
 enum { kRight = 3, kLeft = 4, kBack = 6, kX = 11, kLT = 13, kRT = 14 };  // the game sends Shift + Left / Right as LT / RT
 enum { kFramesToSettle = 10 };
-enum { kDoClick = 3, kDoIdle = 11, kDoGamepad = 14 };  // vtable slots
+enum { kDoClick = 3, kDoStillDown = 8, kDoIdle = 11, kDoGamepad = 14 };  // vtable slots
 
 static const auto GetFloat = (float(__thiscall*)(Tile*, int))0x00A011B0;
 static const auto SetFloat = (void(__thiscall*)(Tile*, int, float, bool))0x00A012D0;
 static const auto GetString = (const char*(__thiscall*)(Tile*, int))0x00A011F0;
 static const auto SetString = (void(__thiscall*)(Tile*, int, const char*, bool))0x00A01350;
 static const auto GetChildByID = (Tile*(__thiscall*)(Tile*, int))0x00A03EB0;
+static const auto GetModel = (Object*(__thiscall*)(Tile*))0x0056C7F0;
+static const auto GetMouseX = (float(__thiscall*)(void*))0x007697F0;  // InterfaceManager::GetPipboyMouseX, 0..1280
 static const auto PlayTileSound = (void(__thiscall*)(Tile*, int))0x00A0B110;
 static const auto IsTopMenuID = (bool(__cdecl*)(int))0x00702450;
 static const auto GetSex = (int(__thiscall*)(void*))0x005F0CC0;  // 1 = female
@@ -255,6 +258,7 @@ static const auto GetMessageButton = (char(__cdecl*)())0x00703FA0;
 static RaceSexMenu*& theMenu = *(RaceSexMenu**)0x011DA634;
 static void** const kVtable = (void**)0x01075974;
 static void(__thiscall* DoClick)(RaceSexMenu*, int, Tile*);
+static void(__thiscall* DoStillDown)(RaceSexMenu*, int, Tile*);
 static void(__thiscall* DoIdle)(RaceSexMenu*);
 static bool(__thiscall* DoGamepad)(RaceSexMenu*, int, float);
 
@@ -319,6 +323,16 @@ static void Update(void* object) {
     DWORD data[4];
     InitUpdate(data, 0, false, false);
     UpdateObject(object, data);
+}
+
+static float guiScale;  // the MCM setting
+
+// Shrinks the whole menu towards its top left corner. The game finds clicks with the same shapes, so they stay right.
+static void ScaleMenu(RaceSexMenu* menu) {
+    Object* model = GetModel(menu->root);
+    if (!model || model->scale == guiScale) return;
+    model->scale = guiScale;
+    Update(model);
 }
 
 static void UpdateView(RaceSexMenu* menu, int list) {
@@ -388,11 +402,15 @@ static void __fastcall OnAnimate(void* player, void*, void* animation, float tim
     Animate(player, animation, time);
 }
 
+static int ReadSetting(const char* name, int standard) {  // written by MCM
+    return GetPrivateProfileIntA("General", name, standard, ".\\Data\\Config\\RaceMenu.ini");
+}
+
 // At each opening, because lStewieAl's Tweaks (bNoAnims) puts its own call here, which always stops the character.
 static void HookAnimation() {
     BYTE* call = (BYTE*)0x007FE545;
     if (*call == 0xE8) Write(call + 1, (DWORD)&OnAnimate - (DWORD)(call + 5));
-    animate = GetPrivateProfileIntA("General", "bAnimate", 1, ".\\Data\\Config\\RaceMenu.ini") != 0;  // written by MCM
+    animate = ReadSetting("bAnimate", 1) != 0;
     framesToSettle = kFramesToSettle;
 }
 
@@ -614,6 +632,9 @@ static void __fastcall OnCreateLists(RaceSexMenu* menu, void*, int context) {
     LimitZoom();
     HookAnimation();
     HookPanning();
+    guiScale = min(max(ReadSetting("iGuiScale", 80), 60), 100) / 100.0f;
+    SetFloat(menu->root, kUser9, guiScale, true);  // the layout uses it to fill the screen
+    ScaleMenu(menu);
     CreateLists(menu, context);
     start.valid = history.ready = history.merge = false;
     history.count = 0;
@@ -661,6 +682,14 @@ static void __fastcall OnClick(RaceSexMenu* menu, void*, int id, Tile* tile) {
     }
 }
 
+// The game compares the mouse, in screen units, with the width of a tile, in menu units.
+static void __fastcall OnDrag(RaceSexMenu* menu, void*, int id, Tile* tile) {
+    const float x = GetMouseX(GetInterface()), from = menu->dragX, scaled = x - (x - from) / guiScale;
+    menu->dragX = scaled;
+    DoStillDown(menu, id, tile);
+    if (menu->dragX == scaled) menu->dragX = from;  // a slider measures from the start of the drag, rotation sets a new start
+}
+
 static bool __fastcall OnGamepad(RaceSexMenu* menu, void*, int button, float value) {
     const bool top = IsTopMenuID(0x40C);
     // After the last tab, RT does what it does in the original menu: it asks if the character is done.
@@ -678,6 +707,7 @@ static void __fastcall OnIdle(RaceSexMenu* menu, void*) {
         if (!start.valid) SaveStart(menu);
         TrackChanges(menu);
     }
+    ScaleMenu(menu);
     int list = CurrentList(menu);
     // The lists 3 (Hair) and 4 (Customize) only link to lists that have a tab.
     if (list == 3 || list == 4) SetActiveList(menu, list = list == 3 ? 5 : 9);
@@ -734,6 +764,7 @@ extern "C" __declspec(dllexport) bool NVSEPlugin_Load(const NVSEInterface*) {
     if (copyCall) Write(copyCall + 1, (DWORD)&OnCopyHeadData - (DWORD)(copyCall + 5));
     else Log("reset always goes back to the opening of the menu: the game code is not as expected");
     *(void**)&DoClick = HookSlot(kDoClick, &OnClick);
+    *(void**)&DoStillDown = HookSlot(kDoStillDown, &OnDrag);
     *(void**)&DoIdle = HookSlot(kDoIdle, &OnIdle);
     *(void**)&DoGamepad = HookSlot(kDoGamepad, &OnGamepad);
     char text[96];
