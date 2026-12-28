@@ -1,7 +1,7 @@
 <!-- race_sex_menu.xml: full-screen race menu. Based on the original game file.
 	The model shows only y 120..840 of the 1280x960 menu space, so keep everything inside that range.
 	Tile names, ids 0-5 and 100-105, and templates are used by the game code. Do not rename them.
-	Ids 200-208 and 210, and user7/user8 of the menu and of the sliders, are used by RaceMenu.dll. -->
+	Ids 200-208, 210 and 211, and user7/user8 of the menu and of the sliders, are used by RaceMenu.dll. -->
 <menu name="RaceSexMenu">
 	<class> &RaceSexMenu; </class>
 	<stackingtype> &no_click_past; </stackingtype>
@@ -18,6 +18,7 @@
 	<user8> 0 </user8>	<!-- set by RaceMenu.dll: 1 = female -->
 
 	<_PCButton_R> RSM_reset_slider </_PCButton_R>	<!-- the game clicks this tile when R is pressed -->
+	<_PCButton_Z> RSM_undo </_PCButton_Z>
 
 	<!-- reserved params for FORenderedMenuRaceSex::OnMenuOpen -->
 	<!-- Full-in -->
@@ -398,6 +399,15 @@
 			<clicksound>UIMenuPrevNext</clicksound>
 		</hotrect>
 
+		<hotrect name="RSM_undo">	<!-- only for the Z key -->
+			<id> 211 </id>
+			<target> &true; </target>
+			<visible> &true; </visible>
+			<width> 0 </width>
+			<height> 0 </height>
+			<clicksound>UIMenuPrevNext</clicksound>
+		</hotrect>
+
 		<!-- key hints -->
 		<image name="RSM_strip_bottom">
 			<filename> solid.dds </filename>
@@ -430,7 +440,7 @@
 			<x> 640 </x>
 			<y> 810 </y>
 			<alpha> 170 </alpha>
-			<string>Shift + Left / Right: category  |  Enter: select  |  R: reset slider  |  Drag: rotate  |  Wheel: zoom</string>
+			<string>Shift + Left / Right: category  |  Enter: select  |  R: reset slider  |  Z: undo  |  Drag: rotate  |  Wheel: zoom</string>
 		</text>
 		<text name="RSM_hint_controller">
 			<visible> <copy src="globals()" trait="_Has360Controller"/> <eq> 1 </eq> </visible>
@@ -441,7 +451,7 @@
 			<x> 640 </x>
 			<y> 810 </y>
 			<alpha> 170 </alpha>
-			<string>LT / RT: category  |  A: select  |  X: reset slider  |  B: back  |  Right stick: rotate and zoom</string>
+			<string>LT / RT: category  |  A: select  |  X: reset slider  |  Back: undo  |  B: back  |  Right stick: rotate and zoom</string>
 		</text>
 	</rect> <!-- NOGLOW_BRANCH -->
 

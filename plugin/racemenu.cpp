@@ -67,6 +67,45 @@ static void RestoreFace(const Face& saved, FaceMatrix* face) {
         if ((DWORD)(face[i].last - face[i].first) == saved.count[i]) memcpy(face[i].first, saved.values[i], saved.count[i] * sizeof(float));
 }
 
+// The look of the character. All members are 4 bytes wide, so memcmp meets no padding.
+struct Look {
+    Face face;
+    DWORD hairColor;
+    void *hair, *eyes, *race, *headParts[8];
+    float hairLength;
+    int sex, preset, age, hairPreset;  // the last three are slider values. hairPreset is -1 for "Custom"
+};
+struct Start { bool valid; Face face; DWORD hairColor; };
+struct Step { Look look; Start start; };
+
+struct History {
+    Step steps[32], current;
+    int count;
+    bool ready, merge;
+    DWORD changed;
+
+    // Keeps the look from before a change. Changes within half a second are one step, such as a key that is held down.
+    void Track(const Step& now, DWORD time) {
+        if (ready && memcmp(&now.look, &current.look, sizeof(Look))) {
+            if (!merge || time - changed > 500) {
+                if (count == ARRAYSIZE(steps)) memmove(steps, steps + 1, --count * sizeof(Step));
+                steps[count++] = current;
+            }
+            merge = true;
+            changed = time;
+        }
+        current = now;
+        ready = true;
+    }
+
+    bool Undo(Step& step) {
+        if (!count) return false;
+        step = steps[--count];
+        ready = merge = false;  // the restored look is not a change
+        return true;
+    }
+};
+
 #ifdef SELFTEST
 #include <stdlib.h>
 static void Check(bool ok, const char* what) { if (!ok) { printf("FAILED: %s\n", what); exit(1); } }
@@ -115,6 +154,19 @@ int main() {
     RestoreFace(saved, face);
     Check(numbers[0][49] == 49 && numbers[1][29] == 129 && numbers[2][0] == 200, "face restored");
     Check(numbers[1][30] == -1 && numbers[3][0] == -1, "nothing written past the end");
+    static History history;
+    static Step step;
+    const auto look = [](int age, DWORD time) { static Step now; now.look.age = age; history.Track(now, time); };
+    look(1, 0);
+    look(1, 1000);
+    Check(!history.Undo(step), "no change, no undo");
+    look(1, 1000); look(2, 1100); look(3, 1500); look(4, 2900);  // 2 and 3 are one step
+    Check(history.count == 2 && history.Undo(step) && step.look.age == 3, "undo the last change");
+    look(3, 2950); look(5, 3000);
+    Check(history.count == 2 && history.Undo(step) && step.look.age == 3, "a change right after an undo is a new step");
+    Check(history.Undo(step) && step.look.age == 1 && !history.Undo(step), "undo to the start");
+    for (int i = 0; i < 40; i++) look(i, i * 1000);
+    Check(history.count == 32 && history.Undo(step) && step.look.age == 38 && history.steps[0].look.age == 7, "the oldest steps go first");
     puts("selftest ok");
 }
 #else
@@ -127,6 +179,7 @@ struct Setting { void* vtable; float value; const char* name; };
 struct Option { Tile* tile; int type; void* data; };
 struct OptionNode { OptionNode *next, *previous; Option* option; };
 struct OptionList { OptionNode* head; };
+struct FormList { void* form; FormList* next; };
 struct RaceSexMenu {
     void** vtable;
     Tile* root;
@@ -147,20 +200,22 @@ struct RaceSexMenu {
 };
 static_assert(offsetof(RaceSexMenu, back) == 0x88 && offsetof(RaceSexMenu, start) == 0xA0 && offsetof(RaceSexMenu, active) == 0xC4 && offsetof(RaceSexMenu, npc) == 0xD8 && offsetof(RaceSexMenu, lastList) == 0x120, "layout");
 
-enum { kVisible = 0xFA3, kString = 0xFC4, kClickSound = 0xFCB, kUser0 = 0x1004, kUser5 = 0x1009, kUser7 = 0x100B, kUser8 = 0x100C };
-enum { kFirstTabID = 200, kNumTabs = 9, kResetID = 210 };
-enum { kHairPreset = 29, kRed = 30, kBlue = 32, kShape = 34, kTone = 35, kResetAll = 36 };  // option types. The last one is ours
-enum { kRight = 3, kLeft = 4, kX = 11, kLT = 13, kRT = 14 };  // the game sends Shift + Left / Right as LT / RT
+enum { kID = 0xFAA, kVisible = 0xFA3, kString = 0xFC4, kClickSound = 0xFCB, kUser0 = 0x1004, kUser5 = 0x1009, kUser7 = 0x100B, kUser8 = 0x100C };
+enum { kFirstTabID = 200, kNumTabs = 9, kResetID = 210, kUndoID = 211 };
+enum { kMale = 21, kFemale = 22, kRace = 23, kPreset = 24, kAge = 26, kHairPreset = 29, kRed = 30, kBlue = 32, kShape = 34, kTone = 35, kResetAll = 36 };  // option types. The last one is ours
+enum { kRight = 3, kLeft = 4, kBack = 6, kX = 11, kLT = 13, kRT = 14 };  // the game sends Shift + Left / Right as LT / RT
 enum { kFramesToMove = 10 };
 enum { kDoClick = 3, kDoIdle = 11, kDoGamepad = 14 };  // vtable slots
 
 static const auto GetFloat = (float(__thiscall*)(Tile*, int))0x00A011B0;
 static const auto SetFloat = (void(__thiscall*)(Tile*, int, float, bool))0x00A012D0;
+static const auto GetString = (const char*(__thiscall*)(Tile*, int))0x00A011F0;
 static const auto SetString = (void(__thiscall*)(Tile*, int, const char*, bool))0x00A01350;
 static const auto GetChildByID = (Tile*(__thiscall*)(Tile*, int))0x00A03EB0;
 static const auto PlayTileSound = (void(__thiscall*)(Tile*, int))0x00A0B110;
 static const auto IsTopMenuID = (bool(__cdecl*)(int))0x00702450;
 static const auto GetSex = (int(__thiscall*)(void*))0x005F0CC0;  // 1 = female
+static const auto GetRace = (void*(__thiscall*)(void*))0x004AC110;
 static const auto SetActiveList = (bool(__thiscall*)(RaceSexMenu*, int))0x007AF180;
 static const auto GetInterface = (void*(__cdecl*)())0x004B7210;
 static const auto GetRenderedMenu = (RenderedMenu*(__thiscall*)(void*))0x00707AF0;
@@ -181,6 +236,12 @@ static const auto SliderRelease = (void(__thiscall*)(RaceSexMenu*))0x007B4B50;
 static const auto SyncFaceSliders = (void(__thiscall*)(RaceSexMenu*, int))0x007B18F0;
 static const auto UpdateHead = (void(__thiscall*)(RaceSexMenu*, int, int, int))0x007B1E70;
 static const auto UpdateBody = (void(__thiscall*)(RaceSexMenu*))0x007B25A0;
+static const auto UpdateHair = (bool(__thiscall*)(RaceSexMenu*, bool))0x007B2B50;
+static const auto UpdateEyes = (bool(__thiscall*)(RaceSexMenu*))0x007B27C0;
+static const auto UpdateSelection = (void(__thiscall*)(OptionList*))0x007B40D0;
+static const auto ChangeHairPreset = (void(__thiscall*)(RaceSexMenu*, Option*))0x007AF900;  // OnHairColorSliderChange
+static const auto RemoveAll = (void(__thiscall*)(FormList*))0x00470470;
+static const auto AddHead = (void(__thiscall*)(FormList*, void* const*))0x005AE3D0;
 static const auto SetHairColorSliders = (void(__thiscall*)(RaceSexMenu*, DWORD))0x007AFA40;
 static const auto ChangeHairColor = (void(__thiscall*)(RaceSexMenu*))0x007B3660;
 static const auto SetFlag = (void(__thiscall*)(RaceSexMenu*, int, bool))0x007ADC60;
@@ -325,16 +386,30 @@ static void HookAnimation() {
 }
 
 // What the reset controls go back to: the character when the menu opened, or after the last new sex, race or preset.
-static struct { bool valid; Face face; DWORD hairColor; } start;
+static Start start;
 static Tile* resetAll;
+static History history;
+
+static int CurrentList(RaceSexMenu* menu) { return (int)GetFloat(menu->root, kUser0); }
+static DWORD& HairColor(RaceSexMenu* menu) { return *(DWORD*)((BYTE*)menu->npc + 0x1D8); }
+
+static Option* FindOption(OptionList* list, int type, const void* data = 0) {
+    for (OptionNode* node = list->head; node; node = node->next)
+        if (node->option->type == type && (!data || node->option->data == data)) return node->option;
+    return 0;
+}
+
+static void SaveStartValues(RaceSexMenu* menu) {
+    for (OptionList* list : menu->lists)
+        for (OptionNode* node = list->head; node; node = node->next)
+            if (node->option->type >= kRed && node->option->type <= kTone) SetFloat(node->option->tile, kUser8, (float)GetValue(node->option), true);
+}
 
 static void SaveStart(RaceSexMenu* menu) {
     start.valid = true;
     SaveFace(start.face, GetFace(menu->npc));
-    start.hairColor = *(DWORD*)((BYTE*)menu->npc + 0x1D8);
-    for (OptionList* list : menu->lists)
-        for (OptionNode* node = list->head; node; node = node->next)
-            if (node->option->type >= kRed && node->option->type <= kTone) SetFloat(node->option->tile, kUser8, (float)GetValue(node->option), true);
+    start.hairColor = HairColor(menu);
+    SaveStartValues(menu);
 }
 
 // SliderRelease -> TESNPC::CopyHeadData: a new preset, also after a new sex or race. The sliders follow later in the same frame.
@@ -343,24 +418,39 @@ static void __fastcall OnCopyHeadData(void* npc, void*, void* preset) {
     start.valid = false;
 }
 
-static void ResetHairColor(RaceSexMenu* menu) {
-    SetHairColorSliders(menu, start.hairColor);
+static const char* Custom() { return *(const char**)0x011D352C; }  // "Custom" in the game language
+
+static void SetHairColor(RaceSexMenu* menu, DWORD color) {
+    SetHairColorSliders(menu, color);
     ChangeHairColor(menu);
-    for (OptionNode* node = menu->lists[6]->head; node; node = node->next) {
-        if (node->option->type != kHairPreset) continue;
-        SetString(node->option->tile, kUser5, *(const char**)0x011D352C, true);  // "Custom"
-        SetValue(node->option, 0);
+    if (Option* preset = FindOption(menu->lists[6], kHairPreset)) {
+        SetString(preset->tile, kUser5, Custom(), true);
+        SetValue(preset, 0);
     }
+}
+
+static void SyncSliders(RaceSexMenu* menu) {
+    SyncFaceSliders(menu, kShape);
+    SyncFaceSliders(menu, kTone);
+}
+
+// Shows a new face, with the same steps as the game's own Randomize.
+static void UpdateFace(RaceSexMenu* menu) {
+    SyncSliders(menu);
+    UpdateHead(menu, 1, 1, 0);
+    UpdateBody(menu);
+    SetFlag(menu, 8, false);
+    SetFlag(menu, 9, false);
 }
 
 // Resets the highlighted slider. Preset and Age are left alone: the game does not know their value when the menu opens.
 static void ResetSlider(RaceSexMenu* menu) {
-    const int list = (int)GetFloat(menu->root, kUser0);
+    const int list = CurrentList(menu);
     if (list >= 20 || !start.valid || menu->active) return;
     for (OptionNode* node = menu->lists[list]->head; node; node = node->next) {
         Option* option = node->option;
         if (!GetFloat(option->tile, kUser7)) continue;
-        if (option->type == kHairPreset) ResetHairColor(menu);
+        if (option->type == kHairPreset) SetHairColor(menu, start.hairColor);
         else if (option->type >= kRed && option->type <= kTone && SetValue(option, (int)GetFloat(option->tile, kUser8))) {
             menu->active = option;
             SliderRelease(menu);
@@ -374,14 +464,82 @@ static void __cdecl OnResetAllAnswer() {
     RaceSexMenu* menu = theMenu;
     if (GetMessageButton() != 1 || !menu || !start.valid || menu->active) return;
     RestoreFace(start.face, GetFace(menu->npc));
-    // The same steps as the game's own Randomize.
-    SyncFaceSliders(menu, kShape);
-    SyncFaceSliders(menu, kTone);
-    UpdateHead(menu, 1, 1, 0);
-    UpdateBody(menu);
-    SetFlag(menu, 8, false);
-    SetFlag(menu, 9, false);
-    ResetHairColor(menu);
+    UpdateFace(menu);
+    SetHairColor(menu, start.hairColor);
+}
+
+// The hair, hair length, eyes and head parts of a TESNPC.
+static void*& Hair(RaceSexMenu* menu) { return *(void**)((BYTE*)menu->npc + 0x1B8); }
+static float& HairLength(RaceSexMenu* menu) { return *(float*)((BYTE*)menu->npc + 0x1BC); }
+static void*& Eyes(RaceSexMenu* menu) { return *(void**)((BYTE*)menu->npc + 0x1C0); }
+static FormList* HeadParts(RaceSexMenu* menu) { return (FormList*)((BYTE*)menu->npc + 0x1DC); }
+
+// Compares the character with the last frame, so undo also knows the changes that other plugins make.
+static void TrackChanges(RaceSexMenu* menu) {
+    static Step now;
+    memset(&now, 0, sizeof now);
+    now.start = start;
+    Look& look = now.look;
+    SaveFace(look.face, GetFace(menu->npc));
+    look.hairColor = HairColor(menu);
+    look.hair = Hair(menu);
+    look.hairLength = HairLength(menu);
+    look.eyes = Eyes(menu);
+    look.race = GetRace(menu->npc);
+    look.sex = GetSex(menu->npc);
+    int parts = 0;
+    for (FormList* part = HeadParts(menu); part && parts < ARRAYSIZE(look.headParts); part = part->next)
+        if (part->form) look.headParts[parts++] = part->form;
+    if (Option* preset = FindOption(menu->lists[2], kPreset)) look.preset = GetValue(preset);
+    if (Option* age = FindOption(menu->lists[2], kAge)) look.age = GetValue(age);
+    if (Option* preset = FindOption(menu->lists[6], kHairPreset)) {
+        const char* name = GetString(preset->tile, kUser5);
+        look.hairPreset = name && strcmp(name, Custom()) ? GetValue(preset) : -1;
+    }
+    history.Track(now, GetTickCount());
+}
+
+// A click does all that a new sex or race needs: the body, the animations, the race effects, the presets, and the lists of hair and eyes.
+static void ClickOption(RaceSexMenu* menu, int list, int type, const void* data) {
+    Option* option = FindOption(menu->lists[list], type, data);
+    if (!option) return;
+    SetActiveList(menu, list);  // stays open, so the player sees what changed
+    DoClick(menu, (int)GetFloat(option->tile, kID), option->tile);
+}
+
+static void Undo(RaceSexMenu* menu) {
+    static Step step;
+    if (menu->active || CurrentList(menu) >= 20 || !history.Undo(step)) return;
+    const Look& look = step.look;
+    if (GetSex(menu->npc) != look.sex) ClickOption(menu, 0, look.sex == 1 ? kFemale : kMale, 0);
+    if (GetRace(menu->npc) != look.race) ClickOption(menu, 1, kRace, look.race);
+
+    // The start values of the sliders come from the start face.
+    start = step.start;
+    RestoreFace(start.face, GetFace(menu->npc));
+    SyncSliders(menu);
+    SetHairColorSliders(menu, start.hairColor);
+    SaveStartValues(menu);
+
+    RestoreFace(look.face, GetFace(menu->npc));
+    Hair(menu) = look.hair;
+    HairLength(menu) = look.hairLength;
+    Eyes(menu) = look.eyes;
+    RemoveAll(HeadParts(menu));
+    for (int i = ARRAYSIZE(look.headParts); i--;)
+        if (look.headParts[i]) AddHead(HeadParts(menu), &look.headParts[i]);
+    if (Option* preset = FindOption(menu->lists[2], kPreset)) SetValue(preset, look.preset);
+    if (Option* age = FindOption(menu->lists[2], kAge)) SetValue(age, look.age);
+    UpdateFace(menu);
+    UpdateHair(menu, true);
+    UpdateEyes(menu);
+    Option* preset = FindOption(menu->lists[6], kHairPreset);
+    if (preset && look.hairPreset >= 0) {
+        SetValue(preset, look.hairPreset);
+        ChangeHairPreset(menu, preset);
+    }
+    if (look.hairPreset < 0 || HairColor(menu) != look.hairColor) SetHairColor(menu, look.hairColor);
+    for (OptionList* list : menu->lists) UpdateSelection(list);
 }
 
 static void __fastcall OnCreateLists(RaceSexMenu* menu, void*, int context) {
@@ -389,7 +547,8 @@ static void __fastcall OnCreateLists(RaceSexMenu* menu, void*, int context) {
     LimitZoom();
     HookAnimation();
     CreateLists(menu, context);
-    start.valid = false;
+    start.valid = history.ready = history.merge = false;
+    history.count = 0;
     Option* option = AddOption(menu->lists[2], "Reset all sliders", kResetAll);
     resetAll = option ? option->tile : 0;
     cameraReady = false;
@@ -399,8 +558,6 @@ static void __fastcall OnCreateLists(RaceSexMenu* menu, void*, int context) {
     menu->zoom = menu->zoomTarget = ViewZoom();
     SetFloat(menu->root, kUser7, (float)context, true);
 }
-
-static int CurrentList(RaceSexMenu* menu) { return (int)GetFloat(menu->root, kUser0); }
 
 // Opens the next visible tab in one direction. Returns false if there is none.
 static bool ChangeTab(RaceSexMenu* menu, int step) {
@@ -424,6 +581,7 @@ static bool ChangeTab(RaceSexMenu* menu, int step) {
 static void __fastcall OnClick(RaceSexMenu* menu, void*, int id, Tile* tile) {
     if (tile && id >= kFirstTabID && id < kFirstTabID + kNumTabs) SetActiveList(menu, (int)GetFloat(tile, kUser0));
     else if (id == kResetID) ResetSlider(menu);
+    else if (id == kUndoID) Undo(menu);
     else if (tile && tile == resetAll)
         ShowMessageBox("Set all sliders back to their start values?", 0, 0, OnResetAllAnswer, 0, 0x12, 0, 0,
                        *(const char**)0x011D3688, *(const char**)0x011D34FC, 0);  // No and Yes, the same call as for Randomize, where Yes is button 1
@@ -438,8 +596,8 @@ static bool __fastcall OnGamepad(RaceSexMenu* menu, void*, int button, float val
     const bool top = IsTopMenuID(0x40C);
     // After the last tab, RT does what it does in the original menu: it asks if the character is done.
     if (top && (button == kLT || button == kRT) && ChangeTab(menu, button == kRT ? 1 : -1)) return true;
-    if (top && button == kX) {
-        ResetSlider(menu);
+    if (top && (button == kX || button == kBack)) {
+        button == kX ? ResetSlider(menu) : Undo(menu);
         return true;
     }
     if (DoGamepad(menu, button, value)) return true;
@@ -447,7 +605,10 @@ static bool __fastcall OnGamepad(RaceSexMenu* menu, void*, int button, float val
 }
 
 static void __fastcall OnIdle(RaceSexMenu* menu, void*) {
-    if (!start.valid && !menu->active) SaveStart(menu);
+    if (!menu->active) {
+        if (!start.valid) SaveStart(menu);
+        TrackChanges(menu);
+    }
     int list = CurrentList(menu);
     // The lists 3 (Hair) and 4 (Customize) only link to lists that have a tab.
     if (list == 3 || list == 4) SetActiveList(menu, list = list == 3 ? 5 : 9);
