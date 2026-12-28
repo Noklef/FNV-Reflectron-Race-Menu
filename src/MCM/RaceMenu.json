@@ -1,0 +1,26 @@
+{
+	"modName": "RaceMenu",
+	"displayName": "Race Menu",
+	"description": "Skyrim-style character creation menu.",
+	"saveFile": "RaceMenu.ini",
+	"minMCMVersion": 1.00,
+	"submenus": {
+		"0": {
+			"listTitle": "Settings",
+			"pageTitle": "Race Menu",
+			"columns": 1,
+			"enable": 1,
+			"options": {
+				"1": {
+					"title": "Character animates",
+					"type": 6,
+					"enable": 1,
+					"mouse": "The character moves while the race menu is open. A change works the next time the race menu opens.",
+					"vars": [ { "configINI": "General:bAnimate", "default": 1 } ],
+					"textOff": "Off",
+					"textOn": "On"
+				}
+			}
+		}
+	}
+}

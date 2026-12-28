@@ -204,7 +204,7 @@ enum { kID = 0xFAA, kVisible = 0xFA3, kString = 0xFC4, kClickSound = 0xFCB, kUse
 enum { kFirstTabID = 200, kNumTabs = 9, kResetID = 210, kUndoID = 211 };
 enum { kMale = 21, kFemale = 22, kRace = 23, kPreset = 24, kAge = 26, kHairPreset = 29, kRed = 30, kBlue = 32, kShape = 34, kTone = 35, kResetAll = 36 };  // option types. The last one is ours
 enum { kRight = 3, kLeft = 4, kBack = 6, kX = 11, kLT = 13, kRT = 14 };  // the game sends Shift + Left / Right as LT / RT
-enum { kFramesToMove = 10 };
+enum { kFramesToSettle = 10 };
 enum { kDoClick = 3, kDoIdle = 11, kDoGamepad = 14 };  // vtable slots
 
 static const auto GetFloat = (float(__thiscall*)(Tile*, int))0x00A011B0;
@@ -297,7 +297,8 @@ static float background[3] = {0.045f, 0.052f, 0.048f};  // the studio behind the
 static bool cameraReady;
 static int view;  // 1 = body, 0 = face
 static float placedHeight;  // the height for which the character was placed last, or -1
-static int framesToMove;  // the face view stops the character after this many frames, so that its pose can settle
+static bool animate;        // the MCM setting
+static int framesToSettle;  // without animation, a new body still gets some frames to take its pose
 
 static float ViewZoom() { return view ? kBodyZoom : kFaceZoom; }
 
@@ -371,11 +372,18 @@ static void LimitZoom() {
         if (*(WORD*)code == 0x35FF && *(const float**)(code + 2) != &limit) Write((void*)(code + 2), (DWORD)&limit);
 }
 
-// FORenderedMenuRaceSex::OnIdle -> Actor::UpdateAnimationMovement. The character moves in the body view and stands still for the face.
+// FORenderedMenuRaceSex::OnIdle -> Actor::UpdateAnimationMovement.
 static void __fastcall OnAnimate(void* player, void*, void* animation, float time) {
-    if (view) framesToMove = kFramesToMove;
-    else if (framesToMove) framesToMove--;
-    else return;
+    static void* race;
+    static int sex;
+    RaceSexMenu* menu = theMenu;
+    if (menu && (GetRace(menu->npc) != race || GetSex(menu->npc) != sex)) {
+        race = GetRace(menu->npc);
+        sex = GetSex(menu->npc);
+        framesToSettle = kFramesToSettle;
+    }
+    if (framesToSettle) framesToSettle--;
+    else if (!animate) return;
     Animate(player, animation, time);
 }
 
@@ -383,7 +391,8 @@ static void __fastcall OnAnimate(void* player, void*, void* animation, float tim
 static void HookAnimation() {
     BYTE* call = (BYTE*)0x007FE545;
     if (*call == 0xE8) Write(call + 1, (DWORD)&OnAnimate - (DWORD)(call + 5));
-    framesToMove = kFramesToMove;
+    animate = GetPrivateProfileIntA("General", "bAnimate", 1, ".\\Data\\Config\\RaceMenu.ini") != 0;  // written by MCM
+    framesToSettle = kFramesToSettle;
 }
 
 // What the reset controls go back to: the character when the menu opened, or after the last new sex, race or preset.

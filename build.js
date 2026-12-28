@@ -82,5 +82,5 @@ fs.writeFileSync(path.join(stage, 'Meshes/Terminals/PlayerFaceLights01.NIF'), bu
 execFileSync(FXC, ['/nologo', '/T', 'ps_2_0', '/Fo', path.join(stage, 'Shaders/Loose/ISTV.pso'), path.join(root, 'shaders/ISTV.hlsl')]);
 fs.copyFileSync(path.join(root, 'build/plugin/RaceMenu.dll'), path.join(stage, 'NVSE/Plugins/RaceMenu.dll'));
 fs.rmSync(zip, { force: true });
-execFileSync('C:/Windows/System32/tar.exe', ['-a', '-cf', zip, '-C', stage, 'Menus', 'Meshes', 'Shaders', 'NVSE']);
+execFileSync('C:/Windows/System32/tar.exe', ['-a', '-cf', zip, '-C', stage, 'MCM', 'Menus', 'Meshes', 'Shaders', 'NVSE']);
 console.log(zip);
