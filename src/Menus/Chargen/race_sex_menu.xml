@@ -33,42 +33,128 @@
 
 	<rect name="NOGLOW_BRANCH">
 		<id> &noglow_branch; </id>
-		<width> 440 </width>
-		<height> 580 </height>
+		<width> 340 </width>
+		<height> 584 </height>
 		<locus> &true; </locus>
 
 		<!-- ===== BACKGROUND TEXTURE ===== -->
 		<image name="RSM_Background">
-			<filename> Interface\Shared\Background\pipboy.dds </filename>
+			<filename> solid.dds </filename>
+			<texatlas> Interface\InterfaceShared.tai </texatlas>
 			<id> 0 </id>
-			<zoom> &scale; </zoom>
 			<locus> &true; </locus>
 			<systemcolor> <copy src="io()" trait="systemcolor"/> </systemcolor>
-			<brightness> 90 </brightness>
+			<brightness> 16 </brightness>
+			<alpha> 210 </alpha>
 			
 			<depth> 1 </depth>
 			<x> 40 </x>
-			<y> 200 </y>
+			<y> 196 </y>
 			<width> <copy src="parent()" trait="width"/> </width>
 			<height> <copy src="parent()" trait="height"/> </height>
 
-			<_top_bound> 70 </_top_bound>
-			<_bot_bound> 520 </_bot_bound>
+			<_top_bound> 50 </_top_bound>
+			<_bot_bound> 522 </_bot_bound>
+			<!-- centers the category bar on the screen -->
+			<_tab_start>
+				<copy> 1280 </copy>
+				<sub src="child(RSM_tab_beard)" trait="_next"/>
+				<div> 2 </div>
+				<sub src="me()" trait="x"/>
+			</_tab_start>
+
+			<!-- frame -->
+			<image name="RSM_line_top">
+				<filename> solid.dds </filename>
+				<texatlas> Interface\InterfaceShared.tai </texatlas>
+				<depth> 1 </depth>
+				<x> 0 </x>
+				<y> 0 </y>
+				<width> 340 </width>
+				<height> 2 </height>
+			</image>
+			<image name="RSM_line_top_left">
+				<filename> fade_to_bottom.dds </filename>
+				<texatlas> Interface\InterfaceShared.tai </texatlas>
+				<depth> 1 </depth>
+				<x> 0 </x>
+				<y> 2 </y>
+				<width> 2 </width>
+				<height> 120 </height>
+			</image>
+			<image name="RSM_line_top_right">
+				<filename> fade_to_bottom.dds </filename>
+				<texatlas> Interface\InterfaceShared.tai </texatlas>
+				<depth> 1 </depth>
+				<x> 338 </x>
+				<y> 2 </y>
+				<width> 2 </width>
+				<height> 120 </height>
+			</image>
+			<image name="RSM_line_bottom">
+				<filename> solid.dds </filename>
+				<texatlas> Interface\InterfaceShared.tai </texatlas>
+				<depth> 1 </depth>
+				<x> 0 </x>
+				<y> 582 </y>
+				<width> 340 </width>
+				<height> 2 </height>
+			</image>
+			<image name="RSM_line_bottom_left">
+				<filename> fade_to_top.dds </filename>
+				<texatlas> Interface\InterfaceShared.tai </texatlas>
+				<depth> 1 </depth>
+				<x> 0 </x>
+				<y> 462 </y>
+				<width> 2 </width>
+				<height> 120 </height>
+			</image>
+			<image name="RSM_line_bottom_right">
+				<filename> fade_to_top.dds </filename>
+				<texatlas> Interface\InterfaceShared.tai </texatlas>
+				<depth> 1 </depth>
+				<x> 338 </x>
+				<y> 462 </y>
+				<width> 2 </width>
+				<height> 120 </height>
+			</image>
+			<image name="RSM_line_buttons">
+				<filename> solid.dds </filename>
+				<texatlas> Interface\InterfaceShared.tai </texatlas>
+				<alpha> 90 </alpha>
+				<depth> 1 </depth>
+				<x> 14 </x>
+				<y> 528 </y>
+				<width> 312 </width>
+				<height> 1 </height>
+			</image>
 
 			<!-- category bar -->
-			<image name="RSM_tab_bar">
-				<filename> Interface\Shared\Background\pipboy.dds </filename>
-				<zoom> &scale; </zoom>
-				<y> -60 </y>
-				<width> 1200 </width>
-				<height> 40 </height>
+			<image name="RSM_strip_top">
+				<filename> solid.dds </filename>
+				<texatlas> Interface\InterfaceShared.tai </texatlas>
+				<brightness> 16 </brightness>
+				<alpha> 210 </alpha>
+				<x> -40 </x>
+				<y> -76 </y>
+				<width> 1280 </width>
+				<height> 52 </height>
+			</image>
+			<image name="RSM_strip_top_line">
+				<filename> solid.dds </filename>
+				<texatlas> Interface\InterfaceShared.tai </texatlas>
+				<depth> 1 </depth>
+				<x> -40 </x>
+				<y> -24 </y>
+				<width> 1280 </width>
+				<height> 2 </height>
 			</image>
 			<hotrect name="RSM_tab_sex">
 				<id> 200 </id>
 				<user0> 0 </user0>
 				<string> SEX </string>
 				<include src="RaceMenu\tab.xml"/>
-				<x> 0 </x>
+				<_off> 0 </_off>
 				<visible>
 					<copy src="io()" trait="user7"/>
 					<lt> 2 </lt>
@@ -79,7 +165,7 @@
 				<user0> 1 </user0>
 				<string> RACE </string>
 				<include src="RaceMenu\tab.xml"/>
-				<x> <copy src="sibling(RSM_tab_sex)" trait="_next"/> </x>
+				<_off> <copy src="sibling(RSM_tab_sex)" trait="_next"/> </_off>
 				<visible>
 					<copy src="io()" trait="user7"/>
 					<lt> 2 </lt>
@@ -90,7 +176,7 @@
 				<user0> 2 </user0>
 				<string> FACE </string>
 				<include src="RaceMenu\tab.xml"/>
-				<x> <copy src="sibling(RSM_tab_race)" trait="_next"/> </x>
+				<_off> <copy src="sibling(RSM_tab_race)" trait="_next"/> </_off>
 				<visible>
 					<copy src="io()" trait="user7"/>
 					<neq> 2 </neq>
@@ -101,7 +187,7 @@
 				<user0> 9 </user0>
 				<string> FEATURES </string>
 				<include src="RaceMenu\tab.xml"/>
-				<x> <copy src="sibling(RSM_tab_face)" trait="_next"/> </x>
+				<_off> <copy src="sibling(RSM_tab_face)" trait="_next"/> </_off>
 				<visible>
 					<copy src="io()" trait="user7"/>
 					<neq> 2 </neq>
@@ -120,7 +206,7 @@
 				<user0> 19 </user0>
 				<string> SKIN TONE </string>
 				<include src="RaceMenu\tab.xml"/>
-				<x> <copy src="sibling(RSM_tab_features)" trait="_next"/> </x>
+				<_off> <copy src="sibling(RSM_tab_features)" trait="_next"/> </_off>
 				<visible>
 					<copy src="io()" trait="user7"/>
 					<neq> 2 </neq>
@@ -131,7 +217,7 @@
 				<user0> 8 </user0>
 				<string> EYES </string>
 				<include src="RaceMenu\tab.xml"/>
-				<x> <copy src="sibling(RSM_tab_tone)" trait="_next"/> </x>
+				<_off> <copy src="sibling(RSM_tab_tone)" trait="_next"/> </_off>
 				<visible>
 					<copy src="io()" trait="user7"/>
 					<neq> 2 </neq>
@@ -142,7 +228,7 @@
 				<user0> 5 </user0>
 				<string> HAIR </string>
 				<include src="RaceMenu\tab.xml"/>
-				<x> <copy src="sibling(RSM_tab_eyes)" trait="_next"/> </x>
+				<_off> <copy src="sibling(RSM_tab_eyes)" trait="_next"/> </_off>
 				<visible>
 					<copy src="io()" trait="user7"/>
 					<neq> 3 </neq>
@@ -153,7 +239,7 @@
 				<user0> 6 </user0>
 				<string> HAIR COLOR </string>
 				<include src="RaceMenu\tab.xml"/>
-				<x> <copy src="sibling(RSM_tab_hair)" trait="_next"/> </x>
+				<_off> <copy src="sibling(RSM_tab_hair)" trait="_next"/> </_off>
 				<visible>
 					<copy src="io()" trait="user7"/>
 					<neq> 3 </neq>
@@ -164,7 +250,7 @@
 				<user0> 7 </user0>
 				<string> FACIAL HAIR </string>
 				<include src="RaceMenu\tab.xml"/>
-				<x> <copy src="sibling(RSM_tab_hair_color)" trait="_next"/> </x>
+				<_off> <copy src="sibling(RSM_tab_hair_color)" trait="_next"/> </_off>
 				<visible>
 					<copy src="io()" trait="user7"/>
 					<neq> 3 </neq>
@@ -193,7 +279,7 @@
 					<sub src="me()" trait="width"/>
 					<div> 2 </div>
 				</x>
-				<y> 48 </y>
+				<y> 22 </y>
 				<width> <copy src="child(RSM_scroll_up)" trait="filewidth"/> </width>
 				<height> <copy src="child(RSM_scroll_up)" trait="fileheight"/> </height>
 				<clicksound> UIPipboyScroll </clicksound>
@@ -224,7 +310,7 @@
 				<x> <copy src="sibling(RSM_scroll_up_target)" trait="x"/> </x>
 				<y>
 					<copy src="parent()" trait="_bot_bound"/>
-					<add> 4 </add>
+					<add> 24 </add>
 				</y>
 				<width> <copy src="child(RSM_scroll_down)" trait="filewidth"/> </width>
 				<height> <copy src="child(RSM_scroll_down)" trait="fileheight"/> </height>
@@ -243,7 +329,7 @@
 			<hotrect name="RSM_back_button">
 				<id> 4 </id>
 				<include src="text_box.xml"/>
-				<font> 2 </font>
+				<font> 3 </font>
 				<alpha>
 					<copy> 255 </copy>
 					<onlyif>
@@ -255,21 +341,19 @@
 				<clicksound> UIPipBoyMode </clicksound>
 				<repeatvertical> &true; </repeatvertical>  <!-- for moving up from button into list -->
 				<_x> <copy src="me()" trait="_indent"/> </_x>
-				<_y>
-					<copy src="sibling(RSM_scroll_down_target)" trait="y"/>
-				</_y>
+				<_y> 536 </_y>
 				<_box_visible> &false; </_box_visible>
 				<_InheritBrightness> &false; </_InheritBrightness>
 				<_horbuf> 10 </_horbuf>
 				<_verbuf> 5 </_verbuf>
-				<_text_y_adjust> -3 </_text_y_adjust>
-				<_indent> 40 </_indent>
+				<_text_y_adjust> 0 </_text_y_adjust>
+				<_indent> 12 </_indent>
 			</hotrect>
 			<hotrect name="RSM_next_button">
 				<id> 5 </id>
 				<include src="text_box.xml"/>
 				<justify> &left; </justify>	<!-- right justification is not reliable, so _x does it -->
-				<font> 2 </font>
+				<font> 3 </font>
 				<alpha>
 					<copy> 255 </copy>
 					<onlyif>
@@ -296,33 +380,57 @@
 		<hotrect name="RSM_Face_Grab">
 			<id> 1 </id>
 			<target> &true; </target>
-			<x> 500 </x>
-			<y> 190 </y>
-			<width> 780 </width>
-			<height> 600 </height>
+			<x> 400 </x>
+			<y> 176 </y>
+			<width> 880 </width>
+			<height> 616 </height>
 			<depth> 100 </depth>
 		</hotrect>
 
 		<!-- key hints -->
+		<image name="RSM_strip_bottom">
+			<filename> solid.dds </filename>
+			<texatlas> Interface\InterfaceShared.tai </texatlas>
+			<systemcolor> <copy src="io()" trait="systemcolor"/> </systemcolor>
+			<brightness> 16 </brightness>
+			<alpha> 210 </alpha>
+			<depth> 1 </depth>
+			<x> 0 </x>
+			<y> 796 </y>
+			<width> 1280 </width>
+			<height> 44 </height>
+		</image>
+		<image name="RSM_strip_bottom_line">
+			<filename> solid.dds </filename>
+			<texatlas> Interface\InterfaceShared.tai </texatlas>
+			<systemcolor> <copy src="io()" trait="systemcolor"/> </systemcolor>
+			<depth> 2 </depth>
+			<x> 0 </x>
+			<y> 794 </y>
+			<width> 1280 </width>
+			<height> 2 </height>
+		</image>
 		<text name="RSM_hint_keyboard">
 			<visible> <copy src="globals()" trait="_Has360Controller"/> <eq> 0 </eq> </visible>
 			<systemcolor> <copy src="io()" trait="systemcolor"/> </systemcolor>
 			<depth> 2 </depth>
-			<font> 2 </font>
+			<font> 3 </font>
 			<justify> &center; </justify>
 			<x> 640 </x>
-			<y> 796 </y>
-			<string>Shift + Left / Right: category     Enter: select     Drag: rotate     Wheel: zoom</string>
+			<y> 810 </y>
+			<alpha> 170 </alpha>
+			<string>Shift + Left / Right: category  |  Enter: select  |  Drag: rotate  |  Wheel: zoom</string>
 		</text>
 		<text name="RSM_hint_controller">
 			<visible> <copy src="globals()" trait="_Has360Controller"/> <eq> 1 </eq> </visible>
 			<systemcolor> <copy src="io()" trait="systemcolor"/> </systemcolor>
 			<depth> 2 </depth>
-			<font> 2 </font>
+			<font> 3 </font>
 			<justify> &center; </justify>
 			<x> 640 </x>
-			<y> 796 </y>
-			<string>LB / RB: category     A: select     B: back     Right stick: rotate and zoom</string>
+			<y> 810 </y>
+			<alpha> 170 </alpha>
+			<string>LB / RB: category  |  A: select  |  B: back  |  Right stick: rotate and zoom</string>
 		</text>
 	</rect> <!-- NOGLOW_BRANCH -->
 
@@ -343,8 +451,8 @@
 			<target> &true; </target>
 			<x> 10 </x>
 			<y> 10 </y>
-			<width> 420 </width>
-			<height> 36 </height>
+			<width> 320 </width>
+			<height> 30 </height>
 			<visible>
 				<copy src="me()" trait="user0"/>
 				<eq src="RaceSexMenu" trait="user0"/>
@@ -396,7 +504,7 @@
 				<width> 20 </width>
 				<height> 20 </height>
 				<x> 8 </x>
-				<y> 12 </y>
+				<y> 9 </y>	<!-- the art fills only the top left of the tile -->
 				<visible>
 					<copy src="parent()" trait="_selected"/>
 					<eq> 2 </eq>
@@ -405,7 +513,7 @@
 
 			<text name="RSM_list_item_text">
 				<depth> 3 </depth>
-				<font> 2 </font>
+				<font> 3 </font>
 				<string> <copy src="parent()" trait="string"/> </string>
 				<x>
 					<copy src="sibling(RSM_selection_indicator)" trait="x"/>
@@ -444,8 +552,8 @@
 			</alpha>
 			<target> <copy src="me()" trait="_enabled"/> </target>
 			<x> 10 </x>
-			<width> 420 </width>
-			<height> 64 </height>
+			<width> 320 </width>
+			<height> 50 </height>
 			<visible>
 				<copy src="me()" trait="user0"/>
 				<eq src="RaceSexMenu" trait="user0"/>
@@ -488,7 +596,7 @@
 
 			<text name="RSM_slider_label">
 				<depth> 3 </depth>
-				<font> 2 </font>
+				<font> 3 </font>
 				<string> <copy src="parent()" trait="string"/> </string>
 				<alpha>
 					<copy> 128 </copy>
@@ -498,7 +606,7 @@
 					</add>
 				</alpha>
 				<x> 10 </x>
-				<y> 7 </y>
+				<y> 4 </y>
 			</text>
 
 			<text name="RSM_slider_value">	<!-- the number -->
@@ -507,7 +615,7 @@
 					<neq> 6 </neq>
 				</visible>
 				<depth> 3 </depth>
-				<font> 2 </font>
+				<font> 3 </font>
 				<string> <copy src="parent()" trait="user1"/> </string>
 				<alpha> <copy src="sibling(RSM_slider_label)" trait="alpha"/> </alpha>
 				<x>
@@ -523,7 +631,7 @@
 					<eq> 6 </eq>
 				</visible>
 				<depth> 3 </depth>
-				<font> 2 </font>
+				<font> 3 </font>
 				<string> <copy src="parent()" trait="user5"/> </string>
 				<alpha> <copy src="sibling(RSM_slider_label)" trait="alpha"/> </alpha>
 				<x>
@@ -542,6 +650,7 @@
 				<x>
 					<copy src="sibling(RSM_slider_bar)" trait="x"/>
 					<sub src="me()" trait="width"/>
+					<sub> 8 </sub>
 				</x>
 				<y>
 					<copy src="sibling(RSM_slider_bar)" trait="y"/>
@@ -549,9 +658,11 @@
 				</y>
 				<clicksound>UIMenuPrevNext</clicksound>
 				<width> <copy src="child(RSM_SAL_text)" trait="width"/> </width>
-				<height> 28 </height>
+				<height> 24 </height>
 				<_alpha> <copy src="sibling(RSM_slider_label)" trait="alpha"/> </_alpha>
 				<text name="RSM_SAL_text">
+					<font> 3 </font>
+					<y> 4 </y>
 					<string> <copy src="io()" trait="user1"/> </string>
 					<justify> &right; </justify>
 					<x> <copy src="parent()" trait="width"/> </x>
@@ -561,18 +672,33 @@
 			<image name="RSM_slider_bar">
 				<id> 101 </id>
 				<include src="line.xml"/>
-				<alpha> <copy src="sibling(RSM_slider_label)" trait="alpha"/> </alpha>
+				<alpha> 90 </alpha>
 				<depth> 3 </depth>
 				<x>
 					<copy src="parent()" trait="width"/>
 					<sub src="me()" trait="width"/>
 					<div> 2 </div>
 				</x>
-				<y> 49 </y>
+				<y> 36 </y>
 				<_length>
 					<copy src="parent()" trait="width"/>
-					<div> 2 </div>
+					<sub> 80 </sub>
 				</_length>
+			</image>
+			<image name="RSM_slider_fill">	<!-- the bright part of the bar, up to the marker -->
+				<filename> solid.dds </filename>
+				<texatlas> Interface\InterfaceShared.tai </texatlas>
+				<alpha> <copy src="sibling(RSM_slider_label)" trait="alpha"/> </alpha>
+				<depth> 4 </depth>
+				<x> <copy src="sibling(RSM_slider_bar)" trait="x"/> </x>
+				<y> <copy src="sibling(RSM_slider_bar)" trait="y"/> </y>
+				<width>
+					<copy src="sibling(RSM_slider_marker)" trait="x"/>
+					<add> 8 </add>
+					<sub src="me()" trait="x"/>
+					<max> 0 </max>
+				</width>
+				<height> <copy src="sibling(RSM_slider_bar)" trait="height"/> </height>
 			</image>
 			<hotrect name="RSM_slider_bar_left">
 				<id> 102 </id>
@@ -621,6 +747,7 @@
 				<x>
 					<copy src="sibling(RSM_slider_bar)" trait="x"/>
 					<add src="sibling(RSM_slider_bar)" trait="width"/>
+					<add> 8 </add>
 				</x>
 				<y> <copy src="sibling(RSM_slider_arrow_left)" trait="y"/> </y>
 				<clicksound>UIMenuPrevNext</clicksound>
@@ -628,6 +755,8 @@
 				<height> <copy src="sibling(RSM_slider_arrow_left)" trait="height"/> </height>
 				<_alpha> <copy src="sibling(RSM_slider_label)" trait="alpha"/> </_alpha>
 				<text name="RSM_SAR_text">
+					<font> 3 </font>
+					<y> 4 </y>
 					<string> <copy src="io()" trait="user2"/> </string>
 					<alpha> <copy src="parent()" trait="_alpha"/> </alpha>
 				</text>
@@ -662,16 +791,15 @@
 				<height> <copy src="sibling(RSM_slider_arrow_left)" trait="height"/> </height>
 				<clicksound>UIMenuPrevNext</clicksound>
 				<_alpha> <copy src="sibling(RSM_slider_label)" trait="alpha"/> </_alpha>
-				<text name="RSM_SM_text">
-					<string>|</string>
+				<image name="RSM_SM_text">
+					<filename> solid.dds </filename>
+					<texatlas> Interface\InterfaceShared.tai </texatlas>
 					<alpha> <copy src="parent()" trait="_alpha"/> </alpha>
-					<x>
-						<copy src="parent()" trait="width"/>
-						<sub src="me()" trait="width"/>
-						<mul> 0.48 </mul>
-					</x>
+					<x> 4 </x>
 					<y> 4 </y>
-				</text>
+					<width> 8 </width>
+					<height> 16 </height>
+				</image>
 			</hotrect>
 		</hotrect>
 	</template>

@@ -1,23 +1,17 @@
-<!-- One tab of the category bar in race_sex_menu.xml. The tab sets name, id, user0 (option list), string, x and visible. -->
+<!-- One tab of the category bar in race_sex_menu.xml. The tab sets name, id, user0 (option list), string, _off and visible. -->
 <locus> &true; </locus>
 <target> &true; </target>
-<filename> solid.dds </filename>
-<texatlas> Interface\InterfaceShared.tai </texatlas>
 <depth> 2 </depth>
-<y> -60 </y>
-<height> 40 </height>
+<x>
+	<copy src="parent()" trait="_tab_start"/>
+	<add src="me()" trait="_off"/>
+</x>
+<y> -76 </y>
 <width>
 	<copy src="child(RSM_tab_text)" trait="width"/>
-	<add> 32 </add>
+	<add> 28 </add>
 </width>
-<brightness> 64 </brightness>
-<alpha>
-	<copy src="me()" trait="_active"/>
-	<mult> 2 </mult>
-	<add src="me()" trait="mouseover"/>
-	<mult> 127 </mult>
-	<min> 255 </min>
-</alpha>
+<height> 52 </height>
 <clicksound> UIPipBoyMode </clicksound>
 <mouseoversound> UIMenuFocus </mouseoversound>
 
@@ -29,13 +23,32 @@
 <_next>
 	<copy src="me()" trait="width"/>
 	<mult src="me()" trait="visible"/>
-	<add src="me()" trait="x"/>
+	<add src="me()" trait="_off"/>
 </_next>
 
 <text name="RSM_tab_text">
 	<depth> 1 </depth>
-	<font> 2 </font>
+	<font> 3 </font>
 	<string> <copy src="parent()" trait="string"/> </string>
-	<x> 16 </x>
-	<y> 9 </y>
+	<alpha>
+		<copy src="parent()" trait="_active"/>
+		<or src="parent()" trait="mouseover"/>
+		<mult> 115 </mult>
+		<add> 140 </add>
+	</alpha>
+	<x> 14 </x>
+	<y> 19 </y>
 </text>
+<image name="RSM_tab_underline">
+	<visible> <copy src="parent()" trait="_active"/> </visible>
+	<filename> solid.dds </filename>
+	<texatlas> Interface\InterfaceShared.tai </texatlas>
+	<depth> 1 </depth>
+	<x> 6 </x>
+	<y> 46 </y>
+	<width>
+		<copy src="parent()" trait="width"/>
+		<sub> 12 </sub>
+	</width>
+	<height> 6 </height>
+</image>
