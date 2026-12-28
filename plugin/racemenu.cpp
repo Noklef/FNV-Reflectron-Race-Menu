@@ -130,14 +130,19 @@ struct History {
 };
 
 // The line of key hints: only the keys that do something on this page. Lists from 20 up belong to Character Preset Menu.
-static void WriteHint(char (&text)[200], int list, bool controller, bool canPan) {
+static void WriteHint(char (&text)[200], int list, bool controller, bool canPan, bool cameraMode) {
+    if (cameraMode) {
+        sprintf_s(text, controller ? "Start: back  |  Right stick: rotate and zoom%s" : "C: back  |  Drag: rotate%s  |  Wheel: zoom",
+                  !canPan ? "" : controller ? "  |  Y + right stick: move" : "  |  Right-drag: move");
+        return;
+    }
     const bool ours = list < 20, sliders = list == 6 || (list >= 10 && ours);
-    sprintf_s(text, controller ? "%s%s%s%sRight stick: rotate and zoom%s" : "%s%s%s%sDrag: rotate%s  |  Wheel: zoom",
+    sprintf_s(text, controller ? "%s%s%s%sRight stick: rotate and zoom%s" : "%s%s%s%sDrag: rotate  |  Wheel: zoom%s",
               !ours ? "" : controller ? "LT / RT: category  |  " : "Shift + Left / Right: category  |  ",
               sliders ? controller ? "X: reset  |  " : "R: reset  |  " : controller ? "A: select  |  " : "Enter: select  |  ",
               !ours ? "" : controller ? "Back: undo  |  " : "Z: undo  |  ",
               controller && TabList(list) != list ? "B: back  |  " : "",
-              !canPan ? "" : controller ? "  |  Y + right stick: move" : "  |  Right-drag: move");
+              !ours ? "" : controller ? "  |  Start: camera" : "  |  C: camera");
 }
 
 struct Tile;
@@ -248,13 +253,17 @@ int main() {
     MoveLastBelow(&list, 1);
     Check(order(0, 3, 1, 2), "a slider that is in place stays");
     char hint[200];
-    WriteHint(hint, 5, false, false);
-    Check(!strcmp(hint, "Shift + Left / Right: category  |  Enter: select  |  Z: undo  |  Drag: rotate  |  Wheel: zoom"), "hint, hair");
-    WriteHint(hint, 14, false, true);
-    Check(!strcmp(hint, "Shift + Left / Right: category  |  R: reset  |  Z: undo  |  Drag: rotate  |  Right-drag: move  |  Wheel: zoom"), "hint, nose");
-    WriteHint(hint, 14, true, true);
-    Check(!strcmp(hint, "LT / RT: category  |  X: reset  |  Back: undo  |  B: back  |  Right stick: rotate and zoom  |  Y + right stick: move"), "hint, controller");
-    WriteHint(hint, 0x60, false, false);
+    WriteHint(hint, 5, false, false, false);
+    Check(!strcmp(hint, "Shift + Left / Right: category  |  Enter: select  |  Z: undo  |  Drag: rotate  |  Wheel: zoom  |  C: camera"), "hint, hair");
+    WriteHint(hint, 14, false, true, false);
+    Check(!strcmp(hint, "Shift + Left / Right: category  |  R: reset  |  Z: undo  |  Drag: rotate  |  Wheel: zoom  |  C: camera"), "hint, nose");
+    WriteHint(hint, 14, true, true, false);
+    Check(!strcmp(hint, "LT / RT: category  |  X: reset  |  Back: undo  |  B: back  |  Right stick: rotate and zoom  |  Start: camera"), "hint, controller");
+    WriteHint(hint, 14, false, true, true);
+    Check(!strcmp(hint, "C: back  |  Drag: rotate  |  Right-drag: move  |  Wheel: zoom"), "hint, camera mode");
+    WriteHint(hint, 14, true, false, true);
+    Check(!strcmp(hint, "Start: back  |  Right stick: rotate and zoom"), "hint, camera mode, controller that cannot move");
+    WriteHint(hint, 0x60, false, false, false);
     Check(!strcmp(hint, "Enter: select  |  Drag: rotate  |  Wheel: zoom"), "hint, presets");
     puts("selftest ok");
 }
@@ -287,10 +296,10 @@ struct RaceSexMenu {
 static_assert(offsetof(Camera, frustum) == 0xDC && offsetof(RenderedMenu, worldPlace) == 0x110, "layout");
 static_assert(offsetof(RaceSexMenu, back) == 0x88 && offsetof(RaceSexMenu, start) == 0xA0 && offsetof(RaceSexMenu, dragX) == 0xB8 && offsetof(RaceSexMenu, active) == 0xC4 && offsetof(Object, scale) == 0x64 && offsetof(RaceSexMenu, npc) == 0xD8 && offsetof(RaceSexMenu, lastList) == 0x120, "layout");
 
-enum { kY = 0xFA2, kID = 0xFAA, kVisible = 0xFA3, kString = 0xFC4, kHeight = 0xFB0, kClickSound = 0xFCB, kUser0 = 0x1004, kUser5 = 0x1009, kUser6 = 0x100A, kUser7 = 0x100B, kUser8 = 0x100C, kUser9 = 0x100D };
-enum { kFirstTabID = 200, kNumTabs = 9, kResetID = 210, kUndoID = 211 };
+enum { kY = 0xFA2, kID = 0xFAA, kVisible = 0xFA3, kString = 0xFC4, kHeight = 0xFB0, kClickSound = 0xFCB, kUser0 = 0x1004, kUser3 = 0x1007, kUser5 = 0x1009, kUser6 = 0x100A, kUser7 = 0x100B, kUser8 = 0x100C, kUser9 = 0x100D };
+enum { kFirstTabID = 200, kNumTabs = 9, kGrabID = 1, kResetID = 210, kUndoID = 211, kCameraID = 212 };
 enum { kMale = 21, kFemale = 22, kRace = 23, kPreset = 24, kAge = 26, kHairPreset = 29, kRed = 30, kBlue = 32, kShape = 34, kTone = 35, kResetAll = 36 };  // option types. The last one is ours
-enum { kRight = 3, kLeft = 4, kBack = 6, kX = 11, kLT = 13, kRT = 14 };  // the game sends Shift + Left / Right as LT / RT
+enum { kRight = 3, kLeft = 4, kStart = 5, kBack = 6, kB = 10, kX = 11, kLT = 13, kRT = 14 };  // the game sends Shift + Left / Right as LT / RT
 enum { kFramesToSettle = 10 };
 enum { kDoClick = 3, kDoStillDown = 8, kDoIdle = 11, kDoGamepad = 14 };  // vtable slots
 
@@ -655,8 +664,31 @@ static void HookAnimation() {
     framesToSettle = kFramesToSettle;
 }
 
+// Camera mode hides the panel and lets the player move the view. Its end brings back the view from before.
+static bool cameraMode;
+
+static void SetCameraMode(RaceSexMenu* menu, bool on) {
+    static struct { float start[3], end[3], zoomTarget, zoom, rotate[3][3]; } before;
+    cameraMode = on;
+    SetFloat(menu->root, kUser3, on, true);
+    if (on) {
+        memcpy(before.start, menu->start, sizeof before.start);
+        memcpy(before.end, menu->end, sizeof before.end);
+        memcpy(before.rotate, menu->scene->rotate, sizeof before.rotate);
+        before.zoomTarget = menu->zoomTarget;
+        before.zoom = menu->zoom;
+        return;
+    }
+    memcpy(menu->start, before.start, sizeof before.start);
+    memcpy(menu->end, before.end, sizeof before.end);
+    memcpy(menu->scene->rotate, before.rotate, sizeof before.rotate);
+    menu->zoomTarget = before.zoomTarget;
+    menu->zoom = before.zoom;
+    ZoomPlayer(menu, 0, true);
+}
+
 // lStewieAl's Tweaks pans the camera here with the right mouse button (or Y), so the character goes the other way than the mouse.
-// Reverses that, so the character follows the mouse. Without the Tweaks nothing moves here.
+// Reverses that, so the character follows the mouse. Outside camera mode the view stays in place. Without the Tweaks nothing moves here.
 static bool __fastcall OnUpdate(void* rendered) {
     RaceSexMenu* menu = theMenu;
     if (!menu) return previousUpdate(rendered);
@@ -664,9 +696,10 @@ static bool __fastcall OnUpdate(void* rendered) {
     const bool result = previousUpdate(rendered);
     const float moveX = menu->start[0] - x, moveZ = menu->start[2] - z;
     if (moveX || moveZ) {
+        const float times = cameraMode ? 2.0f : 1.0f;
         for (float* end : {menu->start, menu->end}) {
-            end[0] -= 2 * moveX;
-            end[2] -= 2 * moveZ;
+            end[0] -= times * moveX;
+            end[2] -= times * moveZ;
         }
         ZoomPlayer(menu, 0, true);
     }
@@ -896,7 +929,7 @@ static void __fastcall OnCreateLists(RaceSexMenu* menu, void*, int context) {
     Option* option = AddOption(menu->lists[2], "Reset all sliders", kResetAll);
     resetAll = option ? option->tile : 0;
     AddMoreSliders(menu);
-    cameraReady = false;
+    cameraReady = cameraMode = false;
     view = context < 2;  // the barber and surgeon start with a face list
     placedHeight = -1;
     PlaceCharacter(menu);
@@ -924,7 +957,10 @@ static bool ChangeTab(RaceSexMenu* menu, int step) {
 }
 
 static void __fastcall OnClick(RaceSexMenu* menu, void*, int id, Tile* tile) {
-    if (tile && id >= kFirstTabID && id < kFirstTabID + kNumTabs) SetActiveList(menu, (int)GetFloat(tile, kUser0));
+    if (id == kCameraID) {
+        if (CurrentList(menu) < 20 && menu->scene && !menu->active) SetCameraMode(menu, !cameraMode);
+    } else if (cameraMode && id != kGrabID) return;  // a key for something on the hidden panel
+    else if (tile && id >= kFirstTabID && id < kFirstTabID + kNumTabs) SetActiveList(menu, (int)GetFloat(tile, kUser0));
     else if (id == kResetID) ResetSlider(menu);
     else if (id == kUndoID) Undo(menu);
     else if (tile && tile == resetAll)
@@ -947,6 +983,11 @@ static void __fastcall OnDrag(RaceSexMenu* menu, void*, int id, Tile* tile) {
 
 static bool __fastcall OnGamepad(RaceSexMenu* menu, void*, int button, float value) {
     const bool top = IsTopMenuID(0x40C);
+    if (top && (button == kStart || (cameraMode && button == kB))) {
+        OnClick(menu, 0, kCameraID, 0);
+        return true;
+    }
+    if (top && cameraMode && button && button != -1) return true;  // the hidden panel must not react. 0 and -1 are no buttons
     // After the last tab, RT does what it does in the original menu: it asks if the character is done.
     if (top && (button == kLT || button == kRT) && ChangeTab(menu, button == kRT ? 1 : -1)) return true;
     if (top && (button == kX || button == kBack)) {
@@ -978,7 +1019,7 @@ static void __fastcall OnIdle(RaceSexMenu* menu, void*) {
     SetFloat(menu->root, kUser8, GetSex(menu->npc) == 1 ? 1.0f : 0.0f, true);
     char hint[200];
     const bool canPan = previousUpdate && *(DWORD*)&previousUpdate != 0x00974D90;  // the game's own function there does not pan
-    WriteHint(hint, list, HasController(), canPan);
+    WriteHint(hint, list, HasController(), canPan, cameraMode);
     const char* shown = GetString(menu->root, kUser6);
     if (!shown || strcmp(shown, hint)) SetString(menu->root, kUser6, hint, true);
     DoIdle(menu);

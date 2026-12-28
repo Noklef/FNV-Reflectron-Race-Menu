@@ -1,7 +1,7 @@
 <!-- race_sex_menu.xml: full-screen race menu. Based on the original game file.
 	At scale 1 the model shows only y 120..840 of the 1280x960 menu space, so keep everything inside _width, _top and _bottom.
 	Tile names, ids 0-5 and 100-105, and templates are used by the game code. Do not rename them.
-	Ids 200-208, 210 and 211, and user7/user8/user9 of the menu and user7/user8 of the sliders, are used by Reflectron.dll. -->
+	Ids 200-208 and 210-212, and user3/user7/user8/user9 of the menu and user7/user8 of the sliders, are used by Reflectron.dll. -->
 <menu name="RaceSexMenu">
 	<class> &RaceSexMenu; </class>
 	<stackingtype> &no_click_past; </stackingtype>
@@ -14,6 +14,7 @@
 	<user0></user0>		<!-- active list number -->
 	<user1></user1>		<!-- slider bar left -->
 	<user2></user2>		<!-- slider bar right -->
+	<user3> 0 </user3>	<!-- set by Reflectron.dll: 1 = camera mode, which hides the panel and the category bar -->
 	<user6></user6>		<!-- set by Reflectron.dll: the key hints of the open page -->
 	<user7> 0 </user7>	<!-- set by Reflectron.dll: 0, 1 = new character, 2 = barber, 3 = surgeon -->
 	<user8> 0 </user8>	<!-- set by Reflectron.dll: 1 = female -->
@@ -24,6 +25,7 @@
 
 	<_PCButton_R> RSM_reset_slider </_PCButton_R>	<!-- the game clicks this tile when R is pressed -->
 	<_PCButton_Z> RSM_undo </_PCButton_Z>
+	<_PCButton_C> RSM_camera </_PCButton_C>
 
 	<!-- reserved params for FORenderedMenuRaceSex::OnMenuOpen -->
 	<!-- Full-in -->
@@ -50,6 +52,7 @@
 			<filename> solid.dds </filename>
 			<texatlas> Interface\InterfaceShared.tai </texatlas>
 			<id> 0 </id>
+			<visible> <copy src="io()" trait="user3"/> <eq> 0 </eq> </visible>
 			<locus> &true; </locus>
 			<systemcolor> <copy src="io()" trait="systemcolor"/> </systemcolor>
 			<brightness> 16 </brightness>
@@ -384,13 +387,50 @@
 				<_verbuf> <copy src="sibling(RSM_back_button)" trait="_verbuf"/> </_verbuf>
 				<_text_y_adjust> <copy src="sibling(RSM_back_button)" trait="_text_y_adjust"/> </_text_y_adjust>
 			</hotrect>
+			<hotrect name="RSM_camera_button">
+				<id> 212 </id>
+				<include src="text_box.xml"/>
+				<visible>	<!-- not on the pages of Character Preset Menu -->
+					<copy src="io()" trait="user0"/>
+					<lt> 20 </lt>
+				</visible>
+				<string> CAMERA </string>
+				<justify> &left; </justify>
+				<font> 3 </font>
+				<alpha>
+					<copy> 255 </copy>
+					<onlyif>
+						<copy src="me()" trait="mouseover"/>
+						<eq> 1 </eq>
+					</onlyif>
+				</alpha>
+				<brightness> 64 </brightness>
+				<clicksound> UIPipBoyMode </clicksound>
+				<_x>
+					<copy src="parent()" trait="width"/>
+					<sub src="me()" trait="width"/>
+					<div> 2 </div>
+				</_x>
+				<_y> <copy src="sibling(RSM_back_button)" trait="_y"/> </_y>
+				<_box_visible> &false; </_box_visible>
+				<_InheritBrightness> &false; </_InheritBrightness>
+				<_horbuf> <copy src="sibling(RSM_back_button)" trait="_horbuf"/> </_horbuf>
+				<_verbuf> <copy src="sibling(RSM_back_button)" trait="_verbuf"/> </_verbuf>
+				<_text_y_adjust> <copy src="sibling(RSM_back_button)" trait="_text_y_adjust"/> </_text_y_adjust>
+			</hotrect>
 		</image> <!-- RSM_Background -->
 		<hotrect name="RSM_Face_Grab">
 			<id> 1 </id>
 			<target> &true; </target>
-			<x> 400 </x>
+			<x>	<!-- all of the screen in camera mode -->
+				<copy> 400 </copy>
+				<onlyif>
+					<copy src="io()" trait="user3"/>
+					<eq> 0 </eq>
+				</onlyif>
+			</x>
 			<y> <copy src="io()" trait="_top"/> <add> 56 </add> </y>
-			<width> <copy src="io()" trait="_width"/> <sub> 400 </sub> </width>
+			<width> <copy src="io()" trait="_width"/> <sub src="me()" trait="x"/> </width>
 			<height> <copy src="io()" trait="_bottom"/> <sub src="io()" trait="_top"/> <sub> 104 </sub> </height>
 			<depth> 100 </depth>
 		</hotrect>
@@ -411,6 +451,15 @@
 			<width> 0 </width>
 			<height> 0 </height>
 			<clicksound>UIMenuPrevNext</clicksound>
+		</hotrect>
+
+		<hotrect name="RSM_camera">	<!-- only for the C key -->
+			<id> 212 </id>
+			<target> &true; </target>
+			<visible> &true; </visible>
+			<width> 0 </width>
+			<height> 0 </height>
+			<clicksound> UIPipBoyMode </clicksound>
 		</hotrect>
 
 		<!-- key hints -->
