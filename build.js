@@ -77,7 +77,8 @@ check(screen);
 fs.rmSync(stage, { recursive: true, force: true });
 fs.cpSync(path.join(root, 'src'), stage, { recursive: true });
 for (const dir of ['Meshes/Terminals', 'Shaders/Loose', 'NVSE/Plugins']) fs.mkdirSync(path.join(stage, dir), { recursive: true });
-for (const name of ['NV_reflectron_UI', 'BarberInterface01', 'PlasticSurgeryInterface01']) fs.writeFileSync(path.join(stage, `Meshes/Terminals/${name}.NIF`), screen);
+// TTW_ShowGeneProjector (Vault 101) opens the menu with RaceSexInterface01
+for (const name of ['NV_reflectron_UI', 'BarberInterface01', 'PlasticSurgeryInterface01', 'RaceSexInterface01']) fs.writeFileSync(path.join(stage, `Meshes/Terminals/${name}.NIF`), screen);
 fs.writeFileSync(path.join(stage, 'Meshes/Terminals/PlayerFaceLights01.NIF'), buildLights());
 execFileSync(FXC, ['/nologo', '/T', 'ps_2_0', '/Fo', path.join(stage, 'Shaders/Loose/ISTV.pso'), path.join(root, 'shaders/ISTV.hlsl')]);
 fs.copyFileSync(path.join(root, 'build/plugin/Reflectron.dll'), path.join(stage, 'NVSE/Plugins/Reflectron.dll'));
