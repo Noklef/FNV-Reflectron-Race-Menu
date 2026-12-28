@@ -50,6 +50,23 @@ static BYTE* FindConstant(BYTE* code, DWORD size, float value) {
     return found;
 }
 
+// The face data of a character: 4 matrices of up to 50 numbers.
+struct FaceMatrix { DWORD pad00[3]; float *first, *last, *end; DWORD rows, columns; };
+static_assert(sizeof(FaceMatrix) == 32, "layout");
+struct Face { DWORD count[4]; float values[4][50]; };
+
+static void SaveFace(Face& saved, const FaceMatrix* face) {
+    for (int i = 0; i < 4; i++) {
+        saved.count[i] = min((DWORD)(face[i].last - face[i].first), 50);
+        memcpy(saved.values[i], face[i].first, saved.count[i] * sizeof(float));
+    }
+}
+
+static void RestoreFace(const Face& saved, FaceMatrix* face) {
+    for (int i = 0; i < 4; i++)
+        if ((DWORD)(face[i].last - face[i].first) == saved.count[i]) memcpy(face[i].first, saved.values[i], saved.count[i] * sizeof(float));
+}
+
 #ifdef SELFTEST
 #include <stdlib.h>
 static void Check(bool ok, const char* what) { if (!ok) { printf("FAILED: %s\n", what); exit(1); } }
@@ -85,6 +102,19 @@ int main() {
     Check(!FindConstant(load, sizeof load, constant), "two constants");
     load[3] = 0x90;
     Check(FindConstant(load, sizeof load, constant) == load + 20, "constant in the code");
+    float numbers[4][50];
+    FaceMatrix face[4] = {};
+    for (int i = 0; i < 4; i++) {
+        for (int k = 0; k < 50; k++) numbers[i][k] = i * 100.0f + k;
+        face[i].first = numbers[i];
+        face[i].last = numbers[i] + (i == 3 ? 0 : i == 1 ? 30 : 50);  // the sizes in the game
+    }
+    static Face saved;
+    SaveFace(saved, face);
+    numbers[0][49] = numbers[1][29] = numbers[1][30] = numbers[2][0] = numbers[3][0] = -1;
+    RestoreFace(saved, face);
+    Check(numbers[0][49] == 49 && numbers[1][29] == 129 && numbers[2][0] == 200, "face restored");
+    Check(numbers[1][30] == -1 && numbers[3][0] == -1, "nothing written past the end");
     puts("selftest ok");
 }
 #else
@@ -119,7 +149,7 @@ static_assert(offsetof(RaceSexMenu, back) == 0x88 && offsetof(RaceSexMenu, start
 
 enum { kVisible = 0xFA3, kString = 0xFC4, kClickSound = 0xFCB, kUser0 = 0x1004, kUser5 = 0x1009, kUser7 = 0x100B, kUser8 = 0x100C };
 enum { kFirstTabID = 200, kNumTabs = 9, kResetID = 210 };
-enum { kHairPreset = 29, kRed = 30, kBlue = 32, kShape = 34, kTone = 35 };  // option types
+enum { kHairPreset = 29, kRed = 30, kBlue = 32, kShape = 34, kTone = 35, kResetAll = 36 };  // option types. The last one is ours
 enum { kRight = 3, kLeft = 4, kX = 11, kLB = 13, kRB = 14 };  // the game sends Shift + Left / Right as LB / RB
 enum { kDoClick = 3, kDoIdle = 11, kDoGamepad = 14 };  // vtable slots
 
@@ -142,12 +172,22 @@ static const auto InitUpdate = (void(__thiscall*)(void*, float, bool, bool))0x00
 static const auto UpdateObject = (void(__thiscall*)(void*, void*))0x00A59C60;
 static const auto CreateLists = (void(__thiscall*)(RaceSexMenu*, int))0x007ACB60;  // RaceSexMenu::_Create
 
+static const auto AddOption = (Option*(__thiscall*)(OptionList*, const char*, int))0x007B3B80;
 static const auto SetValue = (bool(__thiscall*)(Option*, int))0x007B3760;
 static const auto GetValue = (int(__thiscall*)(Option*))0x007B3740;
 static const auto SliderRelease = (void(__thiscall*)(RaceSexMenu*))0x007B4B50;
+static const auto SyncFaceSliders = (void(__thiscall*)(RaceSexMenu*, int))0x007B18F0;
+static const auto UpdateHead = (void(__thiscall*)(RaceSexMenu*, int, int, int))0x007B1E70;
+static const auto UpdateBody = (void(__thiscall*)(RaceSexMenu*))0x007B25A0;
 static const auto SetHairColorSliders = (void(__thiscall*)(RaceSexMenu*, DWORD))0x007AFA40;
 static const auto ChangeHairColor = (void(__thiscall*)(RaceSexMenu*))0x007B3660;
+static const auto SetFlag = (void(__thiscall*)(RaceSexMenu*, int, bool))0x007ADC60;
+static const auto GetFace = (FaceMatrix*(__thiscall*)(void*))0x00601800;
 static const auto CopyHeadData = (void(__thiscall*)(void*, void*))0x00603790;
+static const auto ShowMessageBox = (bool(__cdecl*)(const char*, int, int, void(__cdecl*)(), int, int, float, float, ...))0x00703E80;
+static const auto GetMessageButton = (char(__cdecl*)())0x00703FA0;
+
+static RaceSexMenu*& theMenu = *(RaceSexMenu**)0x011DA634;
 static void** const kVtable = (void**)0x01075974;
 static void(__thiscall* DoClick)(RaceSexMenu*, int, Tile*);
 static void(__thiscall* DoIdle)(RaceSexMenu*);
@@ -267,10 +307,12 @@ static void LimitZoom() {
 }
 
 // What the reset controls go back to: the character when the menu opened, or after the last new sex, race or preset.
-static struct { bool valid; DWORD hairColor; } start;
+static struct { bool valid; Face face; DWORD hairColor; } start;
+static Tile* resetAll;
 
 static void SaveStart(RaceSexMenu* menu) {
     start.valid = true;
+    SaveFace(start.face, GetFace(menu->npc));
     start.hairColor = *(DWORD*)((BYTE*)menu->npc + 0x1D8);
     for (OptionList* list : menu->lists)
         for (OptionNode* node = list->head; node; node = node->next)
@@ -310,11 +352,27 @@ static void ResetSlider(RaceSexMenu* menu) {
     }
 }
 
+static void __cdecl OnResetAllAnswer() {
+    RaceSexMenu* menu = theMenu;
+    if (GetMessageButton() != 1 || !menu || !start.valid || menu->active) return;
+    RestoreFace(start.face, GetFace(menu->npc));
+    // The same steps as the game's own Randomize.
+    SyncFaceSliders(menu, kShape);
+    SyncFaceSliders(menu, kTone);
+    UpdateHead(menu, 1, 1, 0);
+    UpdateBody(menu);
+    SetFlag(menu, 8, false);
+    SetFlag(menu, 9, false);
+    ResetHairColor(menu);
+}
+
 static void __fastcall OnCreateLists(RaceSexMenu* menu, void*, int context) {
     FitScreen();
     LimitZoom();
     CreateLists(menu, context);
     start.valid = false;
+    Option* option = AddOption(menu->lists[2], "Reset all sliders", kResetAll);
+    resetAll = option ? option->tile : 0;
     cameraReady = false;
     view = context < 2;  // the barber and surgeon start with a face list
     placedHeight = -1;
@@ -347,6 +405,9 @@ static bool ChangeTab(RaceSexMenu* menu, int step) {
 static void __fastcall OnClick(RaceSexMenu* menu, void*, int id, Tile* tile) {
     if (tile && id >= kFirstTabID && id < kFirstTabID + kNumTabs) SetActiveList(menu, (int)GetFloat(tile, kUser0));
     else if (id == kResetID) ResetSlider(menu);
+    else if (tile && tile == resetAll)
+        ShowMessageBox("Set all sliders back to their start values?", 0, 0, OnResetAllAnswer, 0, 0x12, 0, 0,
+                       *(const char**)0x011D3688, *(const char**)0x011D34FC, 0);  // No and Yes, the same call as for Randomize, where Yes is button 1
     else {
         const bool load = CurrentList(menu) == 0x60 && (id < 0 || id > 5);  // a preset in the list of Character Preset Menu
         DoClick(menu, id, tile);
