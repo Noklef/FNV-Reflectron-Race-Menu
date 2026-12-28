@@ -352,6 +352,7 @@ static const auto GetTextures = (void*(__cdecl*)())0x004A0EA0;  // BSTextureMana
 static const auto GetRenderer = (void*(__cdecl*)())0x0043C4B0;
 static const auto BorrowTexture = (BYTE*(__thiscall*)(void*, void*, int, int, int, int))0x00B6E110;
 static const auto ReturnTexture = (void(__thiscall*)(void*, BYTE*))0x00B6DA10;
+static const auto GetScreenEffect = (BYTE*(__thiscall*)(void*, int))0x004EBBC0;
 static void(__thiscall* DrawTiles)(void*, void*, int, BYTE*);
 static void(__thiscall* Swap)(void*);
 static void*(__thiscall* GetPauseEffect)(void*);
@@ -513,10 +514,15 @@ static void DrawWorld(RaceSexMenu* menu) {
     Multiply(turn, studioRotate, rotate);
     memcpy(menu->scene->rotate, rotate, sizeof rotate);
     Update(menu->scene);
+    // Any mod can blur the screen while a menu is open. Not here.
+    float *blur = (float*)0x012003D0, *depthOfField = (float*)(GetScreenEffect(*(void**)0x011F91AC, 4) + 0x70);
+    const float savedBlur = *blur, savedDepth = *depthOfField;
     if (moved) {
         const float *wanted = rendered->worldPlace, *place = ((Camera*)menu->scene)->translate;  // every scene object has its world place there
         char text[128];
         sprintf_s(text, "in world: character at %g %g %g, wanted %g %g %g, lens %g", place[0], place[1], place[2], wanted[0], wanted[1], wanted[2], camera->frustum.right);
+        Log(text);
+        sprintf_s(text, "removed: blur %g, depth of field %g", savedBlur, savedDepth);
         Log(text);
     }
     QueueLighting(GetSceneNode(0), GetPlayer3D(player, false), false);  // the menu keeps giving the character the lights of the studio
@@ -530,7 +536,10 @@ static void DrawWorld(RaceSexMenu* menu) {
     if (!hidden) SetHidden(arms, true);
 
     drawing = true;
+    *blur = *depthOfField = 0;
     DrawWorldPicture(*(void**)0x011DEA0C);
+    *blur = savedBlur;
+    *depthOfField = savedDepth;
     drawing = false;
 
     if (!hidden) SetHidden(arms, false);
