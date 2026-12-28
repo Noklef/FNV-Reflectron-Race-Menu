@@ -818,7 +818,17 @@ static void AddMoreSliders(RaceSexMenu* menu) {
     SyncSliders(menu);
 }
 
+// Nothing in the game owns the scene node of the studio, so whatever takes and releases it also deletes it. Then the menu crashes
+// when it opens or closes. Seen without this plugin too. Owns the node from the first opening on.
+static void KeepStudio() {
+    BYTE* studio = (BYTE*)GetSceneNode(3);
+    if (!studio) return Log("the game has lost the scene of the studio, a crash follows");
+    LONG* owners = (LONG*)(studio + 4);
+    if (!*owners) InterlockedIncrement(owners);
+}
+
 static void __fastcall OnCreateLists(RaceSexMenu* menu, void*, int context) {
+    KeepStudio();
     FitScreen();
     LimitZoom();
     HookAnimation();
