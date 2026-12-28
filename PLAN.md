@@ -1,6 +1,6 @@
 # Race menu for FNV / TTW: plan
 
-Status (2026-12-28): phases 0 and 1 are done, tested in game at 2560x1440 (Begin Again - Plus). Phase 2 is built, not yet tested in game.
+Status (2026-12-28): phases 0 and 1 are done, tested in game at 2560x1440 (Begin Again - Plus). Phase 2 is in test: framing, lights and background work in game.
 
 ## Goal
 
@@ -93,6 +93,7 @@ How it works:
 - Sex and Race show the full body, all other lists show head and shoulders. The zoom range goes from the face only to the full body. The distances follow the height of the character.
 - The game's camera view is square, but its picture is 4:3, so the character looked 1.33 times too wide. The plugin sets a 4:3 view. It also shifts the view, so the character stands right of the panel and is still seen from the front.
 - `PlayerFaceLights01.NIF` holds three lights. The plugin keeps them fixed to the camera while the character turns.
+- lStewieAl's Tweaks (`bImprovedRaceMenu`) raises the zoom limit from 1 to 6. The plugin sets it back to 1, which is the full body. Its panning with the right mouse button keeps working. Its `bNoAnims = 1` freezes the character, and Begin Again uses that setting.
 - The background colour is in the code of `Draw` (0x007FE1F0). If the plugin does not find it there, the colour stays as it was, and `RaceMenu.log` says so.
 
 Done when face and full body are both framed well for both sexes and for short and tall races.
