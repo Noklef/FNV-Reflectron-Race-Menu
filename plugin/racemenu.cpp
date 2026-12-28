@@ -27,6 +27,15 @@ static float ScreenScale(float fov, float terminalFov) {
 // The option list whose tab is lit. The lists 10-18 are the parts of the face, below list 9 (Features).
 static int TabList(int list) { return list >= 10 && list <= 18 ? 9 : list; }
 
+// How the character is framed. The menu space is 1280 x 960, of which y 120..840 is visible.
+// A view is half the picture width at the character, and the height at the picture centre as a fraction of the body height.
+struct View { float halfWidth, centre; };
+static const View kNear = {22, 0.9f}, kFar = {150, 0.49f};    // the ends of the zoom range, for a body of kBodyHeight
+static const float kBodyHeight = 128;
+static const float kFaceZoom = 0.125f, kBodyZoom = 1;         // one wheel step is 0.125
+static const float kLens = 0.5f;                              // half the picture width at distance 1
+static const float kShift = (830 - 640) / 640.0f;             // x 380..1280 is free, so the character stands at x 830
+
 #ifdef SELFTEST
 #include <stdlib.h>
 static void Check(bool ok, const char* what) { if (!ok) { printf("FAILED: %s\n", what); exit(1); } }
@@ -44,10 +53,22 @@ int main() {
     Check(fabsf(ScreenScale(75, 0.15f) - 0.5f) < 1e-5f, "scale at 75");
     Check(fabsf(ScreenScale(95, 0.15f) - 0.6374f) < 1e-3f, "scale at 95");  // tan(14.25) / tan(11.25) / 2
     Check(TabList(9) == 9 && TabList(10) == 9 && TabList(18) == 9 && TabList(19) == 19, "tab of a list");
+    // A point of the body, as a fraction of its height, must be in the free area between the bars (y 172..796).
+    const struct { float zoom, low, high; const char* what; } views[] = {
+        {0, 0.836f, 0.97f, "chin to hair, nearest"}, {kFaceZoom, 0.75f, 0.985f, "shoulders to hair"}, {kBodyZoom, -0.03f, 1.04f, "boots to hat"}};
+    for (const auto& v : views) {
+        const float half = kNear.halfWidth + (kFar.halfWidth - kNear.halfWidth) * v.zoom, centre = kNear.centre + (kFar.centre - kNear.centre) * v.zoom;
+        const float top = 480 - (v.high - centre) * kBodyHeight / half * 640, bottom = 480 - (v.low - centre) * kBodyHeight / half * 640;
+        Check(top > 172 && bottom < 796, v.what);
+    }
     puts("selftest ok");
 }
 #else
 struct Tile;
+struct Object { BYTE pad00[0x34]; float rotate[3][3]; };  // NiAVObject, relative to its parent
+struct Frustum { float left, right, top, bottom, nearPlane, farPlane; bool ortho; };
+struct Camera { BYTE pad00[0xDC]; Frustum frustum; };
+struct RenderedMenu { BYTE pad00[0x100]; Object* scene; Camera* camera; Object* lights; };
 struct Setting { void* vtable; float value; const char* name; };
 struct RaceSexMenu {
     void** vtable;
@@ -56,12 +77,16 @@ struct RaceSexMenu {
     Tile* background;       // 0x78, id 0. The tabs are its children
     BYTE pad7c[0x88 - 0x7C];
     Tile *back, *next;      // 0x88, 0x8C
-    BYTE pad90[0xD8 - 0x90];
+    BYTE pad90[0xA0 - 0x90];
+    float start[3], end[3]; // 0xA0, 0xAC, where the character stands at zoom 0 and 1. The third value is a fraction of its height
+    BYTE padB8[0xC8 - 0xB8];
+    float zoomTarget, zoomSpeed, zoom;  // 0xC8
+    Object* scene;          // 0xD4, holds the character and its lights
     void* npc;              // 0xD8
     BYTE padDC[0x120 - 0xDC];
     int lastList;           // 0x120, the list where the next button is DONE
 };
-static_assert(offsetof(RaceSexMenu, back) == 0x88 && offsetof(RaceSexMenu, npc) == 0xD8 && offsetof(RaceSexMenu, lastList) == 0x120, "layout");
+static_assert(offsetof(RaceSexMenu, back) == 0x88 && offsetof(RaceSexMenu, start) == 0xA0 && offsetof(RaceSexMenu, npc) == 0xD8 && offsetof(RaceSexMenu, lastList) == 0x120, "layout");
 
 enum { kVisible = 0xFA3, kString = 0xFC4, kClickSound = 0xFCB, kUser0 = 0x1004, kUser7 = 0x100B, kUser8 = 0x100C };
 enum { kFirstTabID = 200, kNumTabs = 9 };
@@ -76,6 +101,15 @@ static const auto PlayTileSound = (void(__thiscall*)(Tile*, int))0x00A0B110;
 static const auto IsTopMenuID = (bool(__cdecl*)(int))0x00702450;
 static const auto GetSex = (int(__thiscall*)(void*))0x005F0CC0;  // 1 = female
 static const auto SetActiveList = (bool(__thiscall*)(RaceSexMenu*, int))0x007AF180;
+static const auto GetInterface = (void*(__cdecl*)())0x004B7210;
+static const auto GetRenderedMenu = (RenderedMenu*(__thiscall*)(void*))0x00707AF0;
+static const auto HasController = (bool(__cdecl*)())0x004B71D0;
+static const auto GetActorHeight = (float(__thiscall*)(void*))0x008853A0;
+static const auto ZoomPlayer = (bool(__thiscall*)(RaceSexMenu*, float, bool))0x007B1B60;
+static const auto RotatePlayer = (bool(__thiscall*)(RaceSexMenu*, float, bool))0x007B1970;
+static const auto SetFrustum = (void(__thiscall*)(Camera*, const Frustum*))0x00A6FAF0;
+static const auto InitUpdate = (void(__thiscall*)(void*, float, bool, bool))0x0043D410;  // NiUpdateData
+static const auto UpdateObject = (void(__thiscall*)(void*, void*))0x00A59C60;
 static const auto CreateLists = (void(__thiscall*)(RaceSexMenu*, int))0x007ACB60;  // RaceSexMenu::_Create
 
 static void** const kVtable = (void**)0x01075974;
@@ -111,9 +145,71 @@ static void FitScreen() {
     Log(text);
 }
 
+static bool cameraReady;
+static int view;  // 1 = body, 0 = face
+
+static float ViewZoom() { return view ? kBodyZoom : kFaceZoom; }
+
+// Sets where the character stands, for its height. Returns false if nothing changed.
+static bool PlaceCharacter(RaceSexMenu* menu) {
+    const float height = GetActorHeight(*(void**)0x011DEA3C);  // the player
+    const float scale = height > 0 ? height / kBodyHeight : 1;
+    const float start[3] = {0, kNear.halfWidth * scale / kLens, -kNear.centre}, end[3] = {0, kFar.halfWidth * scale / kLens, -kFar.centre};
+    if (!memcmp(menu->start, start, sizeof start) && !memcmp(menu->end, end, sizeof end)) return false;
+    memcpy(menu->start, start, sizeof start);
+    memcpy(menu->end, end, sizeof end);
+    return true;
+}
+
+static void Update(void* object) {
+    DWORD data[4];
+    InitUpdate(data, 0, false, false);
+    UpdateObject(object, data);
+}
+
+static void UpdateView(RaceSexMenu* menu, int list) {
+    RenderedMenu* rendered = GetRenderedMenu(GetInterface());
+    if (!menu->scene || !rendered || rendered->scene != menu->scene || !rendered->camera) return;  // not open yet
+    if (!cameraReady) {
+        cameraReady = true;
+        // The original view is square, but the picture is 4:3, so the character looks too wide. The shift moves the character to
+        // the right of the panel and still shows it from the front.
+        Frustum frustum = rendered->camera->frustum;
+        frustum.left = -(1 + kShift) * kLens;
+        frustum.right = (1 - kShift) * kLens;
+        frustum.top = kLens * 0.75f;
+        frustum.bottom = -frustum.top;
+        SetFrustum(rendered->camera, &frustum);
+        Update(rendered->camera);
+        RotatePlayer(menu, -0.5235988f, true);  // the game starts with the character turned by 30 degrees
+    }
+    if (PlaceCharacter(menu)) ZoomPlayer(menu, 0, true);
+
+    static bool moving;
+    static DWORD last;
+    const DWORD now = GetTickCount(), elapsed = now - last;
+    last = now;
+    if (list < 20 && view != (list <= 1)) {  // Sex and Race show the body, the other lists the face
+        view = list <= 1;
+        menu->zoomTarget = ViewZoom();
+        moving = true;
+    }
+    // With a mouse the game moves the character to zoomTarget. With a controller it does not use zoomTarget.
+    if (HasController()) {
+        const float left = menu->zoomTarget - menu->zoom, step = min(elapsed, 100) * 0.002f;
+        if (moving) ZoomPlayer(menu, max(-step, min(step, left)), false);
+        moving = moving && fabsf(left) > step;
+        if (!moving) menu->zoomTarget = menu->zoom;
+    }
+}
+
 static void __fastcall OnCreateLists(RaceSexMenu* menu, void*, int context) {
     FitScreen();
     CreateLists(menu, context);
+    cameraReady = false;
+    view = context < 2;  // the barber and surgeon start with a face list
+    PlaceCharacter(menu);
+    menu->zoom = menu->zoomTarget = ViewZoom();
     SetFloat(menu->root, kUser7, (float)context, true);
 }
 
@@ -166,6 +262,7 @@ static void __fastcall OnIdle(RaceSexMenu* menu, void*) {
     if (list && list < 20 && TabList(list) == list) SetFloat(menu->back, kVisible, 0, true);
     SetFloat(menu->root, kUser8, GetSex(menu->npc) == 1 ? 1.0f : 0.0f, true);
     DoIdle(menu);
+    UpdateView(menu, list);
 }
 
 // The mouse half of the screen split in the original ISTV shader: while the race menu (0x40C) is open, FORenderedMenu::Pick
