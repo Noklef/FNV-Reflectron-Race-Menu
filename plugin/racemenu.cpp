@@ -326,7 +326,12 @@ static const auto IsHidden = (bool(__thiscall*)(Object*))0x00456610;
 static const auto SetHidden = (void(__thiscall*)(Object*, bool))0x00450F90;
 static const auto QueueLighting = (void(__thiscall*)(void*, Object*, bool))0x00B5D9F0;
 static const auto UpdateCameraMatrix = (void(__thiscall*)(Camera*))0x00A70BA0;
+static const auto GetTextures = (void*(__cdecl*)())0x004A0EA0;  // BSTextureManager
+static const auto GetRenderer = (void*(__cdecl*)())0x0043C4B0;
+static const auto BorrowTexture = (BYTE*(__thiscall*)(void*, void*, int, int, int, int))0x00B6E110;
+static const auto ReturnTexture = (void(__thiscall*)(void*, BYTE*))0x00B6DA10;
 static void(__thiscall* DrawTiles)(void*, void*, int, BYTE*);
+static void(__thiscall* Swap)(void*);
 static void(__thiscall* CloseRendered)(RenderedMenu*);
 
 static RaceSexMenu*& theMenu = *(RaceSexMenu**)0x011DA634;
@@ -458,7 +463,8 @@ static void*& Parent(Object* object) { return *(void**)((BYTE*)object + 0x18); }
 // NiNode::AttachChild, which also takes the child away from its old parent.
 static void Attach(void** parent, Object* child) { (*(void(__thiscall***)(void*, Object*, bool))parent)[0x37](parent, child, true); }
 
-static bool inWorld;  // the world picture of this frame is ready
+static bool inWorld;       // the world picture is ready
+static DWORD idleThread;  // the thread that updated the menu in this frame. It is a worker thread while the game is not paused
 
 // Spike: puts the character in the world and draws the world as seen by a camera in front of it.
 // shortcut: the camera always looks north and goes through walls, handle both if the in-world view is kept.
@@ -467,7 +473,7 @@ static void DrawWorld(RaceSexMenu* menu) {
     RenderedMenu* rendered = GetRenderedMenu(GetInterface());
     BYTE* graph = *(BYTE**)0x011DEB7C;  // the scene graph of the world
     Camera* camera = graph ? *(Camera**)(graph + 0xAC) : 0;
-    if (!DrawTiles || !CloseRendered || !camera || !menu->scene || !rendered || rendered->scene != menu->scene || !rendered->worldParent) return;
+    if (!camera || !menu->scene || !rendered || rendered->scene != menu->scene || !rendered->worldParent) return;
     const bool moved = Parent(menu->scene) != rendered->worldParent;
     if (moved) Attach(rendered->worldParent, menu->scene);
     void* player = *(void**)0x011DEA3C;
@@ -512,10 +518,20 @@ static IDirect3DSurface9* GetSurface(BYTE* rendered) {  // of a BSRenderedTextur
     return surface;
 }
 
-// FORenderedMenuRaceSex::Draw -> FORenderedMenu::Draw: the picture of the studio is done, the menu comes on top. Puts the world picture there.
+// Main::OnIdle -> Main::Swap, on the main thread. The wait menu of the game also draws its world picture at this point.
+static void __fastcall OnSwap(void* main) {
+    if (idleThread == GetCurrentThreadId() && theMenu) DrawWorld(theMenu);
+    idleThread = 0;
+    Swap(main);
+}
+
+// FORenderedMenuRaceSex::Draw -> FORenderedMenu::Draw: the picture of the studio is done, the menu comes on top. Uses the world picture instead.
 static void __fastcall OnDrawTiles(void* rendered, void*, void* target, int clear, BYTE* picture) {
-    if (inWorld) {
-        IDirect3DSurface9 *from = GetSurface(*(BYTE**)0x011DED3C), *to = GetSurface(picture);
+    // The picture of the studio is anti-aliased, so the game would draw the menu on a hidden copy without the world.
+    // Type 49 has the same size and is not anti-aliased. The other terminals use it.
+    BYTE* world = inWorld ? BorrowTexture(GetTextures(), GetRenderer(), 49, 0, 0, 0) : 0;
+    if (world) {
+        IDirect3DSurface9 *from = GetSurface(*(BYTE**)0x011DED3C), *to = GetSurface(world);
         HRESULT result = E_FAIL;
         IDirect3DDevice9* device;
         if (from && to && SUCCEEDED(to->GetDevice(&device))) {
@@ -533,15 +549,19 @@ static void __fastcall OnDrawTiles(void* rendered, void*, void* target, int clea
             sprintf_s(text, "world picture: %08X", (DWORD)(logged = result));  // 0 = shown
             Log(text);
         }
+        if (SUCCEEDED(result)) picture = world;
     }
     DrawTiles(rendered, target, clear, picture);
+    if (world) ReturnTexture(GetTextures(), world);
 }
 
 // The game takes the character out of the studio when the menu closes, so the scene must be there.
 static void __fastcall OnCloseRendered(RenderedMenu* rendered) {
     inWorld = false;
+    idleThread = 0;
     if (rendered->scene && Parent(rendered->scene) != GetSceneNode(3)) Attach(GetSceneNode(3), rendered->scene);
     CloseRendered(rendered);
+    Log("closed");
 }
 
 // lStewieAl's Tweaks (bImprovedRaceMenu) raises the zoom limit from 1, for the original view. It writes "push [its limit]" in two places.
@@ -899,7 +919,7 @@ static void __fastcall OnIdle(RaceSexMenu* menu, void*) {
     if (!shown || strcmp(shown, hint)) SetString(menu->root, kUser6, hint, true);
     DoIdle(menu);
     UpdateView(menu, list);
-    DrawWorld(menu);
+    idleThread = GetCurrentThreadId();
 }
 
 // The mouse half of the screen split in the original ISTV shader: while the race menu (0x40C) is open, FORenderedMenu::Pick
@@ -945,9 +965,12 @@ extern "C" __declspec(dllexport) bool NVSEPlugin_Load(const NVSEInterface*) {
     else Log("without animation, a new body may miss its pose: the game code is not as expected");
     BYTE* tilesCall = FindCall((BYTE*)0x007FE1F0, 743, 0x007FBA00);  // FORenderedMenuRaceSex::Draw -> FORenderedMenu::Draw
     void** closeSlot = (void**)0x01075A20;                           // FORenderedMenuRaceSex::OnMenuClose
-    if (tilesCall && *closeSlot == (void*)0x007FDF40) {
+    BYTE* swapCall = FindCall((BYTE*)0x0086E650, 2272, 0x0086FF70);  // Main::OnIdle -> Main::Swap
+    if (tilesCall && swapCall && *closeSlot == (void*)0x007FDF40) {
         *(DWORD*)&DrawTiles = 0x007FBA00;
         *(DWORD*)&CloseRendered = 0x007FDF40;
+        *(DWORD*)&Swap = 0x0086FF70;
+        Write(swapCall + 1, (DWORD)&OnSwap - (DWORD)(swapCall + 5));
         Write(tilesCall + 1, (DWORD)&OnDrawTiles - (DWORD)(tilesCall + 5));
         Write(closeSlot, (DWORD)&OnCloseRendered);
     } else Log("studio instead of the world: the game code is not as expected");
