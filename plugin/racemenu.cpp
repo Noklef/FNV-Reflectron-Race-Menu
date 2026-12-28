@@ -36,6 +36,19 @@ static const float kFaceZoom = 0.125f, kBodyZoom = 1;         // one wheel step 
 static const float kLens = 0.5f;                              // half the picture width at distance 1
 static const float kShift = (830 - 640) / 640.0f;             // x 380..1280 is free, so the character stands at x 830
 
+// Finds the one place in the code that loads a float constant, by address or as part of the instruction. Returns 0 unless there is exactly one.
+static BYTE* FindConstant(BYTE* code, DWORD size, float value) {
+    BYTE* found = 0;
+    for (BYTE* p = code + 2; p + 4 <= code + size; p++) {
+        const bool load = p[-1] == 0x05 && (p[-2] == 0xD9 || p[-2] == 0x10);  // fld or movss
+        const float* source = load ? *(float**)p : (float*)p;
+        if ((load && IsBadReadPtr(source, 4)) || *source != value) continue;
+        if (found) return 0;
+        found = p;
+    }
+    return found;
+}
+
 #ifdef SELFTEST
 #include <stdlib.h>
 static void Check(bool ok, const char* what) { if (!ok) { printf("FAILED: %s\n", what); exit(1); } }
@@ -61,6 +74,16 @@ int main() {
         const float top = 480 - (v.high - centre) * kBodyHeight / half * 640, bottom = 480 - (v.low - centre) * kBodyHeight / half * 640;
         Check(top > 172 && bottom < 796, v.what);
     }
+    static float constant = 0.161f;
+    BYTE load[24];
+    memset(load, 0x90, sizeof load);
+    Check(!FindConstant(load, sizeof load, constant), "no constant");
+    load[3] = 0xD9; load[4] = 0x05; *(float**)(load + 5) = &constant;
+    Check(FindConstant(load, sizeof load, constant) == load + 5, "constant by address");
+    *(float*)(load + 20) = constant;
+    Check(!FindConstant(load, sizeof load, constant), "two constants");
+    load[3] = 0x90;
+    Check(FindConstant(load, sizeof load, constant) == load + 20, "constant in the code");
     puts("selftest ok");
 }
 #else
@@ -145,6 +168,7 @@ static void FitScreen() {
     Log(text);
 }
 
+static float background[3] = {0.045f, 0.052f, 0.048f};  // the studio behind the character
 static bool cameraReady;
 static int view;  // 1 = body, 0 = face
 
@@ -310,6 +334,13 @@ extern "C" __declspec(dllexport) bool NVSEPlugin_Load(const NVSEInterface*) {
     }
     Write(visibleCall + 1, (DWORD)&RaceMenuNotVisible - (DWORD)(visibleCall + 5));
     Write(createCall + 1, (DWORD)&OnCreateLists - (DWORD)(createCall + 5));
+    // FORenderedMenuRaceSex::Draw has the background colour in its code.
+    BYTE* colour[3];
+    const float original[3] = {0.125f, 0.161f, 0.141f};
+    for (int i = 0; i < 3; i++) colour[i] = FindConstant((BYTE*)0x007FE1F0, 743, original[i]);
+    if (colour[0] && colour[1] && colour[2])
+        for (int i = 0; i < 3; i++) Write(colour[i], *(float*)colour[i] == original[i] ? *(DWORD*)&background[i] : (DWORD)&background[i]);
+    else Log("background NOT changed: the game code is not as expected");
     *(void**)&DoClick = HookSlot(kDoClick, &OnClick);
     *(void**)&DoIdle = HookSlot(kDoIdle, &OnIdle);
     *(void**)&DoGamepad = HookSlot(kDoGamepad, &OnGamepad);
