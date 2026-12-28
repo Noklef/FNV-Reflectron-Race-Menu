@@ -106,6 +106,24 @@ struct History {
     }
 };
 
+struct Tile;
+struct Option { Tile* tile; int type; void* data; };
+struct OptionNode { OptionNode *next, *previous; Option* option; };
+struct OptionList { OptionNode* head; };
+
+// The game adds a slider at the end of its list. Moves that one up, below the slider of another face control.
+static void MoveLastBelow(OptionList* list, int control) {
+    OptionNode *last = list->head, *above = 0;
+    for (;; last = last->next) {
+        if ((int)last->option->data == control) above = last;
+        if (!last->next) break;
+    }
+    if (!above) return;
+    Option* moved = last->option;
+    for (; last->previous != above; last = last->previous) last->option = last->previous->option;
+    last->option = moved;
+}
+
 #ifdef SELFTEST
 #include <stdlib.h>
 static void Check(bool ok, const char* what) { if (!ok) { printf("FAILED: %s\n", what); exit(1); } }
@@ -167,18 +185,28 @@ int main() {
     Check(history.Undo(step) && step.look.age == 1 && !history.Undo(step), "undo to the start");
     for (int i = 0; i < 40; i++) look(i, i * 1000);
     Check(history.count == 32 && history.Undo(step) && step.look.age == 38 && history.steps[0].look.age == 7, "the oldest steps go first");
+    Option options[4];
+    OptionNode nodes[4];
+    OptionList list = {nodes};
+    for (int i = 0; i < 4; i++) {
+        options[i].data = (void*)i;
+        nodes[i] = {i < 3 ? &nodes[i + 1] : 0, i ? &nodes[i - 1] : 0, &options[i]};
+    }
+    const auto order = [&](int a, int b, int c, int d) { return nodes[0].option == &options[a] && nodes[1].option == &options[b] && nodes[2].option == &options[c] && nodes[3].option == &options[d]; };
+    MoveLastBelow(&list, 9);
+    Check(order(0, 1, 2, 3), "a slider without its neighbour stays last");
+    MoveLastBelow(&list, 0);
+    Check(order(0, 3, 1, 2), "a slider moves up");
+    MoveLastBelow(&list, 1);
+    Check(order(0, 3, 1, 2), "a slider that is in place stays");
     puts("selftest ok");
 }
 #else
-struct Tile;
 struct Object { BYTE pad00[0x34]; float rotate[3][3], translate[3], scale; };  // NiAVObject, relative to its parent
 struct Frustum { float left, right, top, bottom, nearPlane, farPlane; bool ortho; };
 struct Camera { BYTE pad00[0xDC]; Frustum frustum; };
 struct RenderedMenu { BYTE pad00[0x100]; Object* scene; Camera* camera; Object* lights; };
 struct Setting { void* vtable; float value; const char* name; };
-struct Option { Tile* tile; int type; void* data; };
-struct OptionNode { OptionNode *next, *previous; Option* option; };
-struct OptionList { OptionNode* head; };
 struct FormList { void* form; FormList* next; };
 struct RaceSexMenu {
     void** vtable;
@@ -201,7 +229,7 @@ struct RaceSexMenu {
 };
 static_assert(offsetof(RaceSexMenu, back) == 0x88 && offsetof(RaceSexMenu, start) == 0xA0 && offsetof(RaceSexMenu, dragX) == 0xB8 && offsetof(RaceSexMenu, active) == 0xC4 && offsetof(Object, scale) == 0x64 && offsetof(RaceSexMenu, npc) == 0xD8 && offsetof(RaceSexMenu, lastList) == 0x120, "layout");
 
-enum { kID = 0xFAA, kVisible = 0xFA3, kString = 0xFC4, kClickSound = 0xFCB, kUser0 = 0x1004, kUser5 = 0x1009, kUser7 = 0x100B, kUser8 = 0x100C, kUser9 = 0x100D };
+enum { kY = 0xFA2, kID = 0xFAA, kVisible = 0xFA3, kString = 0xFC4, kHeight = 0xFB0, kClickSound = 0xFCB, kUser0 = 0x1004, kUser5 = 0x1009, kUser7 = 0x100B, kUser8 = 0x100C, kUser9 = 0x100D };
 enum { kFirstTabID = 200, kNumTabs = 9, kResetID = 210, kUndoID = 211 };
 enum { kMale = 21, kFemale = 22, kRace = 23, kPreset = 24, kAge = 26, kHairPreset = 29, kRed = 30, kBlue = 32, kShape = 34, kTone = 35, kResetAll = 36 };  // option types. The last one is ours
 enum { kRight = 3, kLeft = 4, kBack = 6, kX = 11, kLT = 13, kRT = 14 };  // the game sends Shift + Left / Right as LT / RT
@@ -599,29 +627,35 @@ static void Undo(RaceSexMenu* menu) {
 
 // The face controls of the game (facegen\si.ctl) that its own menu leaves out, by their number in that file.
 // Not here: shape 10, 34 and 51, which do nearly the same as others, and tone 20 and 21, the colour of the eyes, which has no visible effect.
-static const struct { int list, type, control; const char* name; } kMoreSliders[] = {
-    {10, kShape, 22, "Round/Gaunt"}, {10, kShape, 19, "Brow-Nose-Chin Ratio"}, {10, kShape, 20, "Forehead-Nose Ratio"},
-    {11, kShape, 55, "Temples Thin/Wide"},
-    {13, kShape, 17, "Tilt Inward/Outward"},
-    {14, kShape, 42, "Bridge Short/Long"}, {14, kShape, 46, "Nostrils Small/Large"}, {14, kShape, 48, "Concave/Convex"},
-    {14, kShape, 50, "Sellion Depth"}, {14, kShape, 52, "Sellion Thin/Wide"}, {14, kShape, 54, "Tilt Down/Up"},
-    {15, kShape, 31, "Drawn/Pursed"}, {15, kShape, 32, "Happy/Sad"}, {15, kShape, 33, "High/Low"}, {15, kShape, 36, "Puckered/Retracted"},
-    {15, kShape, 37, "Protruding/Retracted"}, {15, kShape, 38, "Tilt Up/Down"}, {15, kShape, 40, "Chin Distance"},
-    {16, kShape, 5, "Thin/Wide"}, {16, kShape, 7, "Round/Gaunt"},
-    {18, kShape, 12, "Small/Large"}, {18, kShape, 14, "Wide/Thin"},
-    {19, kTone, 10, "Eyebrows Low/High"}, {19, kTone, 11, "Eyebrows Thick/Thin"}, {19, kTone, 12, "Eyebrows Fine/Full"},
-    {19, kTone, 15, "Eyebrows Upper"}, {19, kTone, 13, "Eyebrows Lower"}, {19, kTone, 14, "Eyebrows Outer"},
-    {19, kTone, 16, "Eyelids Light/Dark"}, {19, kTone, 17, "Eyelids Pale/Red"}, {19, kTone, 19, "Eyeshadow"}, {19, kTone, 7, "Eye Sockets Bruised"},
-    {19, kTone, 23, "Lipstick Red/Blue"}, {19, kTone, 24, "Lipstick Blue/Red"}, {19, kTone, 25, "Smile Lines"}, {19, kTone, 26, "Nostrils"},
-    {19, kTone, 1, "Beard Light/Dark"}, {19, kTone, 0, "Beard Flushed/Pale"}, {19, kTone, 2, "Beard Cheeks"}, {19, kTone, 4, "Beard Goatee"},
-    {19, kTone, 32, "Green Tint"},
+static const struct { int list, type, control, after; const char* name; } kMoreSliders[] = {  // after = the control it goes below
+    {10, kShape, 22, 23, "Round/Gaunt"}, {10, kShape, 19, 22, "Brow-Nose-Chin Ratio"}, {10, kShape, 20, 19, "Forehead-Nose Ratio"},
+    {11, kShape, 55, 26, "Temples Thin/Wide"},
+    {13, kShape, 17, 18, "Tilt Inward/Outward"},
+    {14, kShape, 42, 41, "Bridge Short/Long"}, {14, kShape, 54, 43, "Tilt Down/Up"}, {14, kShape, 48, 44, "Concave/Convex"},
+    {14, kShape, 46, 47, "Nostrils Small/Large"}, {14, kShape, 50, 49, "Sellion Depth"}, {14, kShape, 52, 50, "Sellion Thin/Wide"},
+    {15, kShape, 31, 39, "Drawn/Pursed"}, {15, kShape, 32, 31, "Happy/Sad"}, {15, kShape, 33, 32, "High/Low"}, {15, kShape, 36, 33, "Puckered/Retracted"},
+    {15, kShape, 37, 36, "Protruding/Retracted"}, {15, kShape, 38, 37, "Tilt Up/Down"}, {15, kShape, 40, 38, "Chin Distance"},
+    {16, kShape, 5, 4, "Thin/Wide"}, {16, kShape, 7, 6, "Round/Gaunt"},
+    {18, kShape, 12, 13, "Small/Large"}, {18, kShape, 14, 12, "Wide/Thin"},
+    {19, kTone, 32, 31, "Green Tint"}, {19, kTone, 7, 8, "Eye Sockets Bruised"},
+    {19, kTone, 10, 9, "Eyebrows Low/High"}, {19, kTone, 11, 10, "Eyebrows Thick/Thin"}, {19, kTone, 12, 11, "Eyebrows Fine/Full"},
+    {19, kTone, 15, 12, "Eyebrows Upper"}, {19, kTone, 13, 15, "Eyebrows Lower"}, {19, kTone, 14, 13, "Eyebrows Outer"},
+    {19, kTone, 16, 18, "Eyelids Light/Dark"}, {19, kTone, 17, 16, "Eyelids Pale/Red"}, {19, kTone, 19, 17, "Eyeshadow"}, {19, kTone, 26, 27, "Nostrils"},
+    {19, kTone, 23, 22, "Lipstick Red/Blue"}, {19, kTone, 24, 23, "Lipstick Blue/Red"}, {19, kTone, 25, 24, "Smile Lines"},
+    {19, kTone, 1, 3, "Beard Light/Dark"}, {19, kTone, 0, 1, "Beard Flushed/Pale"}, {19, kTone, 2, 0, "Beard Cheeks"}, {19, kTone, 4, 2, "Beard Goatee"},
 };
 
 static void AddMoreSliders(RaceSexMenu* menu) {
     const int low = (int)(((Setting*)0x011DA6A4)->value * 10), high = (int)(((Setting*)0x011DA6DC)->value * 10);  // fRSMFaceSliderDefaultMin, Max
     for (const auto& slider : kMoreSliders) {
-        if (Option* option = AddSlider(menu->lists[slider.list], slider.name, slider.type, low, high, 0, 0.25f)) option->data = (void*)slider.control;
+        Option* option = AddSlider(menu->lists[slider.list], slider.name, slider.type, low, high, 0, 0.25f);
+        if (!option) continue;
+        option->data = (void*)slider.control;
+        MoveLastBelow(menu->lists[slider.list], slider.after);
     }
+    for (int list = 10; list <= 19; list++)
+        for (OptionNode* node = menu->lists[list]->head; node && node->next; node = node->next)
+            SetFloat(node->next->option->tile, kY, GetFloat(node->option->tile, kY) + GetFloat(node->option->tile, kHeight), true);
     SyncSliders(menu);
 }
 
