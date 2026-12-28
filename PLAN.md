@@ -1,6 +1,6 @@
 # Race menu for FNV / TTW: plan
 
-Status (2026-12-28): phases 0 to 3 are done, tested in game at 2560x1440 (Begin Again - Plus). Next: phase 4, compatibility.
+Status (2026-12-28): phases 0 to 3 are done, tested in game at 2560x1440 (Begin Again - Plus). Next: phase 4, any screen.
 
 ## Goal
 
@@ -20,10 +20,25 @@ Replace the Reflectron screen with a full-screen menu in the vanilla Skyrim layo
 | Presets | Character Preset Menu must keep working |
 | Controller | Basic: every option reachable and usable |
 | Setup | TTW + Vanilla UI Plus (VUI+). Personal use first, public release maybe later |
-| lStewieAl's Tweaks | Works with it, does not need it. Its race menu settings stay as the modlist sets them, so the character stands still (`bNoAnims = 1`) |
+| lStewieAl's Tweaks | Works with it, does not need it. Its settings file stays as the modlist sets it. In phase 5 our plugin decides if the character moves, not its `bNoAnims` |
 | Testing | The user tests in the MO2 profile "Debug Mode", then in "Begin Again - Plus" |
 
-Not in v1: mirrors, hidden face sliders, body sliders, tattoos, makeup, sculpting, thumbnails.
+Not planned: mirrors, tattoos, sculpting, thumbnails, search in lists, redo, before / after view.
+
+## Compared with the Skyrim race menu
+
+The later phases close the gaps with the vanilla Skyrim menu.
+
+| Skyrim has | We have | Gap |
+|---|---|---|
+| Category bar, face and body camera, zoom, rotate | Yes | None |
+| Presets, hair, facial hair, eyes, skin tone | Yes | None |
+| Sliders for nose, jaw, cheeks, mouth, brow, eyes | 31 of 56 shape sliders | Phase 6 |
+| Brow type, eye liner and shadow, lip colour | 12 of about 32 skin sliders | Phase 6, as sliders |
+| A character that moves | No | Phase 5 |
+| Weight slider | No | Phase 7 |
+| Race description | No | Phase 7 |
+| Scars, dirt, complexion, war paint | No | Not planned. No game support found, needs new textures |
 
 ## Entry points
 
@@ -112,7 +127,31 @@ How it works:
 
 Done when both resets and Randomize work in game, also after a new race and after a loaded preset.
 
-### 4. Compatibility
+### 4. Any screen
+
+- FOV: done in phase 1. The plugin reads the FOV each time the menu opens. The two test mods (FOV75, FOV95) are identical, so one mod is enough.
+- Screen shape: today 16:9 only. Support 16:10, 4:3, 21:9 and 32:9, with nothing cut off or stretched.
+- One mod with no FOV in its name, and nothing to set.
+
+Done when the menu fills the screen and clicks land at each shape, and after a change of FOV or resolution.
+
+### 5. Movement and undo
+
+- The character moves on Sex and Race, and stands still for the face. This must work with every `bNoAnims` value of lStewieAl's Tweaks, without a change to its file.
+- Undo with a key and a controller button, for every change. No redo.
+
+### 6. All face sliders
+
+- Add the sliders that the game hides: about 25 for the shape and 20 for the skin. The names are in the game's own file, `facegen\si.ctl`.
+- Test each one first. Leave out those with no visible or a broken effect.
+- Optional: about 25 more for asymmetry, such as a crooked nose.
+
+### 7. Body and race
+
+- Weight and height sliders. The race menu already scales the character with both values. Check first if the game keeps them for the player after a save, and what height does to gameplay.
+- Race description, from the race itself. Check first if the races have a useful text.
+
+### 8. Final checks
 
 - Every entry point above
 - Framing of short and tall races, and of the barber and surgeon screens (no result from phase 2)
@@ -135,5 +174,5 @@ Done when both resets and Randomize work in game, also after a new race and afte
 
 ## Later ideas
 
-- About 40 hidden face sliders. They have no labels, so each one needs a test and a name.
+- Show or hide the clothing, and a choice of lighting. Skyrim has neither.
 - Usable mirrors. The three vanilla models are plain scenery. Changing race or sex mid-game needs research into quests and mods first.
