@@ -1,6 +1,6 @@
 # Race menu for FNV / TTW: plan
 
-Status (2026-12-28): phases 0, 1 and 2 are done, tested in game at 2560x1440 (Begin Again - Plus). Next: phase 3, extra controls.
+Status (2026-12-28): phases 0, 1 and 2 are done, tested in game at 2560x1440 (Begin Again - Plus). Phase 3 is built, not yet tested in game.
 
 ## Goal
 
@@ -101,7 +101,16 @@ Done when face and full body are both framed well for both sexes and for short a
 
 ### 3. Extra controls
 
-- Reset slider, reset all, randomize. Check first whether the PC exe still has the engine's own randomize function.
+- Reset slider, reset all, randomize.
+
+How it works:
+- Randomize is the game's own item in the Face list (`RandomizeCallback`, 0x007B51F0). It changes the face shape and skin tone, and keeps the hair and eyes. The mod adds nothing to it.
+- R, or X on a controller, resets the highlighted slider. `_PCButton_R` in the XML makes the game click a tile when R is pressed.
+- "Reset all sliders" in the Face list asks first. It resets the features, skin tone, age and hair colour, not the hair style, eyes or facial hair.
+- The start point is the character when the menu opened, or after the last new sex, race or preset. So a reset can undo Randomize.
+- Limits: R does nothing on the Preset and Age sliders of the Face list, because the game does not know their value when the menu opens. The new texts are English only.
+
+Done when both resets and Randomize work in game, also after a new race and after a loaded preset.
 
 ### 4. Compatibility
 
