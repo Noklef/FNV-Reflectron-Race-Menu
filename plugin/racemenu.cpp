@@ -151,6 +151,7 @@ enum { kVisible = 0xFA3, kString = 0xFC4, kClickSound = 0xFCB, kUser0 = 0x1004, 
 enum { kFirstTabID = 200, kNumTabs = 9, kResetID = 210 };
 enum { kHairPreset = 29, kRed = 30, kBlue = 32, kShape = 34, kTone = 35, kResetAll = 36 };  // option types. The last one is ours
 enum { kRight = 3, kLeft = 4, kX = 11, kLT = 13, kRT = 14 };  // the game sends Shift + Left / Right as LT / RT
+enum { kFramesToMove = 10 };
 enum { kDoClick = 3, kDoIdle = 11, kDoGamepad = 14 };  // vtable slots
 
 static const auto GetFloat = (float(__thiscall*)(Tile*, int))0x00A011B0;
@@ -165,6 +166,7 @@ static const auto GetInterface = (void*(__cdecl*)())0x004B7210;
 static const auto GetRenderedMenu = (RenderedMenu*(__thiscall*)(void*))0x00707AF0;
 static const auto HasController = (bool(__cdecl*)())0x004B71D0;
 static const auto GetActorHeight = (float(__thiscall*)(void*))0x008853A0;
+static const auto Animate = (void(__thiscall*)(void*, void*, float))0x008885E0;  // Actor::UpdateAnimationMovement
 static const auto ZoomPlayer = (bool(__thiscall*)(RaceSexMenu*, float, bool))0x007B1B60;
 static const auto RotatePlayer = (bool(__thiscall*)(RaceSexMenu*, float, bool))0x007B1970;
 static const auto SetFrustum = (void(__thiscall*)(Camera*, const Frustum*))0x00A6FAF0;
@@ -233,6 +235,7 @@ static float background[3] = {0.045f, 0.052f, 0.048f};  // the studio behind the
 static bool cameraReady;
 static int view;  // 1 = body, 0 = face
 static float placedHeight;  // the height for which the character was placed last, or -1
+static int framesToMove;  // the face view stops the character after this many frames, so that its pose can settle
 
 static float ViewZoom() { return view ? kBodyZoom : kFaceZoom; }
 
@@ -306,6 +309,21 @@ static void LimitZoom() {
         if (*(WORD*)code == 0x35FF && *(const float**)(code + 2) != &limit) Write((void*)(code + 2), (DWORD)&limit);
 }
 
+// FORenderedMenuRaceSex::OnIdle -> Actor::UpdateAnimationMovement. The character moves in the body view and stands still for the face.
+static void __fastcall OnAnimate(void* player, void*, void* animation, float time) {
+    if (view) framesToMove = kFramesToMove;
+    else if (framesToMove) framesToMove--;
+    else return;
+    Animate(player, animation, time);
+}
+
+// At each opening, because lStewieAl's Tweaks (bNoAnims) puts its own call here, which always stops the character.
+static void HookAnimation() {
+    BYTE* call = (BYTE*)0x007FE545;
+    if (*call == 0xE8) Write(call + 1, (DWORD)&OnAnimate - (DWORD)(call + 5));
+    framesToMove = kFramesToMove;
+}
+
 // What the reset controls go back to: the character when the menu opened, or after the last new sex, race or preset.
 static struct { bool valid; Face face; DWORD hairColor; } start;
 static Tile* resetAll;
@@ -369,6 +387,7 @@ static void __cdecl OnResetAllAnswer() {
 static void __fastcall OnCreateLists(RaceSexMenu* menu, void*, int context) {
     FitScreen();
     LimitZoom();
+    HookAnimation();
     CreateLists(menu, context);
     start.valid = false;
     Option* option = AddOption(menu->lists[2], "Reset all sliders", kResetAll);
