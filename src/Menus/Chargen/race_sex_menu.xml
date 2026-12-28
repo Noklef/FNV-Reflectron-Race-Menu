@@ -578,6 +578,17 @@
 			<xdefault> 1 </xdefault>
 			<_vertical_expanse> 4 </_vertical_expanse>
 			<_enabled> &true; </_enabled>
+			<_is_zero>	<!-- in the hair color list, only if user5 is not a text such as "Custom" -->
+				<copy src="me()" trait="user1"/>
+				<eq> 0 </eq>
+				<and>
+					<copy src="me()" trait="user0"/>
+					<neq> 6 </neq>
+					<or>
+						<not src="me()" trait="user5"/>
+					</or>
+				</and>
+			</_is_zero>
 			<_position>
 				<copy> -1 </copy>
 				<onlyif>
@@ -609,10 +620,24 @@
 				<y> 4 </y>
 			</text>
 
+			<text name="RSM_slider_zero">	<!-- the game writes a number only when it changes, so a slider that starts at 0 stays blank -->
+				<visible> <copy src="parent()" trait="_is_zero"/> </visible>
+				<depth> 3 </depth>
+				<font> 3 </font>
+				<string> 0 </string>
+				<alpha> <copy src="sibling(RSM_slider_label)" trait="alpha"/> </alpha>
+				<x>
+					<copy src="parent()" trait="width"/>
+					<sub src="me()" trait="width"/>
+					<sub> 10 </sub>
+				</x>
+				<y> <copy src="sibling(RSM_slider_label)" trait="y"/> </y>
+			</text>
 			<text name="RSM_slider_value">	<!-- the number -->
 				<visible>
 					<copy src="parent()" trait="user0"/>
 					<neq> 6 </neq>
+					<onlyifnot src="parent()" trait="_is_zero"/>
 				</visible>
 				<depth> 3 </depth>
 				<font> 3 </font>
@@ -629,6 +654,7 @@
 				<visible>
 					<copy src="parent()" trait="user0"/>
 					<eq> 6 </eq>
+					<onlyifnot src="parent()" trait="_is_zero"/>
 				</visible>
 				<depth> 3 </depth>
 				<font> 3 </font>
