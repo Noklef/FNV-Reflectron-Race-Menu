@@ -332,6 +332,7 @@ static const auto BorrowTexture = (BYTE*(__thiscall*)(void*, void*, int, int, in
 static const auto ReturnTexture = (void(__thiscall*)(void*, BYTE*))0x00B6DA10;
 static void(__thiscall* DrawTiles)(void*, void*, int, BYTE*);
 static void(__thiscall* Swap)(void*);
+static void*(__thiscall* GetPauseEffect)(void*);
 static void(__thiscall* CloseRendered)(RenderedMenu*);
 
 static RaceSexMenu*& theMenu = *(RaceSexMenu**)0x011DA634;
@@ -464,6 +465,7 @@ static void*& Parent(Object* object) { return *(void**)((BYTE*)object + 0x18); }
 static void Attach(void** parent, Object* child) { (*(void(__thiscall***)(void*, Object*, bool))parent)[0x37](parent, child, true); }
 
 static bool inWorld;       // the world picture is ready
+static bool drawing;       // the world picture is being drawn
 static DWORD idleThread;  // the thread that updated the menu in this frame. It is a worker thread while the game is not paused
 
 // Spike: puts the character in the world and draws the world as seen by a camera in front of it.
@@ -499,7 +501,9 @@ static void DrawWorld(RaceSexMenu* menu) {
     const bool hidden = !arms || IsHidden(arms);
     if (!hidden) SetHidden(arms, true);
 
+    drawing = true;
     DrawWorldPicture(*(void**)0x011DEA0C);
+    drawing = false;
 
     if (!hidden) SetHidden(arms, false);
     memcpy(camera->rotate, cameraRotate, sizeof cameraRotate);
@@ -518,6 +522,9 @@ static IDirect3DSurface9* GetSurface(BYTE* rendered) {  // of a BSRenderedTextur
     return surface;
 }
 
+// Main::RenderMenuBackground -> InterfaceManager::GetCurrentImagespaceMod. The game blurs the world behind its own menus (PopupBackgroundFX).
+static void* __fastcall OnGetPauseEffect(void* interfaceManager) { return drawing ? 0 : GetPauseEffect(interfaceManager); }
+
 // Main::OnIdle -> Main::Swap, on the main thread. The wait menu of the game also draws its world picture at this point.
 static void __fastcall OnSwap(void* main) {
     if (idleThread == GetCurrentThreadId() && theMenu) DrawWorld(theMenu);
@@ -534,8 +541,9 @@ static void __fastcall OnDrawTiles(void* rendered, void*, void* target, int clea
         IDirect3DSurface9 *from = GetSurface(*(BYTE**)0x011DED3C), *to = GetSurface(world);
         HRESULT result = E_FAIL;
         IDirect3DDevice9* device;
+        D3DSURFACE_DESC size = {}, worldSize = {};
         if (from && to && SUCCEEDED(to->GetDevice(&device))) {
-            D3DSURFACE_DESC size;
+            from->GetDesc(&worldSize);
             to->GetDesc(&size);
             const RECT visible = {0, (LONG)size.Height / 8, (LONG)size.Width, (LONG)size.Height * 7 / 8};  // the picture is 4:3, the screen shows 16:9 of it
             result = device->StretchRect(from, 0, to, &visible, D3DTEXF_LINEAR);
@@ -545,8 +553,8 @@ static void __fastcall OnDrawTiles(void* rendered, void*, void* target, int clea
         if (to) to->Release();
         static HRESULT logged = S_FALSE;
         if (result != logged) {
-            char text[64];
-            sprintf_s(text, "world picture: %08X", (DWORD)(logged = result));  // 0 = shown
+            char text[96];
+            sprintf_s(text, "world picture: %08X, %u x %u shown on %u x %u", (DWORD)(logged = result), worldSize.Width, worldSize.Height, size.Width, size.Height);  // 0 = shown
             Log(text);
         }
         if (SUCCEEDED(result)) picture = world;
@@ -983,6 +991,11 @@ extern "C" __declspec(dllexport) bool NVSEPlugin_Load(const NVSEInterface*) {
         Write(swapCall + 1, (DWORD)&OnSwap - (DWORD)(swapCall + 5));
         Write(tilesCall + 1, (DWORD)&OnDrawTiles - (DWORD)(tilesCall + 5));
         Write(closeSlot, (DWORD)&OnCloseRendered);
+        BYTE* effectCall = FindCall((BYTE*)0x00871DC0, 0x5B0, 0x00718AB0);
+        if (effectCall) {
+            *(DWORD*)&GetPauseEffect = 0x00718AB0;
+            Write(effectCall + 1, (DWORD)&OnGetPauseEffect - (DWORD)(effectCall + 5));
+        } else Log("the world stays blurred: the game code is not as expected");
     } else Log("studio instead of the world: the game code is not as expected");
     *(void**)&DoClick = HookSlot(kDoClick, &OnClick);
     *(void**)&DoStillDown = HookSlot(kDoStillDown, &OnDrag);
