@@ -1,18 +1,19 @@
-// Builds dist/*.zip (zip root = game Data folder). Run: node build.js
+// Builds dist/RaceMenu.zip (zip root = game Data folder). Run: node build.js
 const fs = require('fs'), path = require('path'), assert = require('assert'), { execFileSync } = require('child_process');
 
 // Device placement and camera, from FORenderedMenuRaceSex::Initialize (0x007fc970).
 // The camera looks at the model along its +Y axis; model +X is screen right, model +Z is screen up.
-const DISTANCE = 80, FRUSTUM = 0.75, TERMINAL_FOV = 0.15, MODEL_SCALE = 0.5;
+// RaceMenu.dll scales the model for other FOVs (ScreenScale in racemenu.cpp).
+const DISTANCE = 80, FRUSTUM = 0.75, FOV = 75, TERMINAL_FOV = 0.15, MODEL_SCALE = 0.5;
 const ASPECT = 9 / 16; // shortcut: 16:9 screens only, add a variant per aspect if another one is needed
 const OVERSCAN = 1.005; // hides edge gaps at near-16:9 sizes such as 1176x664
 // The menu draws in a 1280x960 space. Show only its middle 1280x720 so nothing is stretched.
 const V_TOP = 120 / 960, V_BOTTOM = 840 / 960;
 
-const halfView = fov => DISTANCE * FRUSTUM * Math.tan(fov * Math.PI / 180 * TERMINAL_FOV); // half the visible width at the quad
+const HALF_VIEW = DISTANCE * FRUSTUM * Math.tan(FOV * Math.PI / 180 * TERMINAL_FOV); // half the visible width at the quad
 
-function buildNif(fov) {
-  const x = halfView(fov) / MODEL_SCALE * OVERSCAN, z = x * ASPECT;
+function buildNif() {
+  const x = HALF_VIEW / MODEL_SCALE * OVERSCAN, z = x * ASPECT;
   const u8 = (...a) => Buffer.from(a);
   const u16 = (...a) => Buffer.concat(a.map(v => { const b = Buffer.alloc(2); b.writeUInt16LE(v); return b; }));
   const i32 = (...a) => Buffer.concat(a.map(v => { const b = Buffer.alloc(4); b.writeInt32LE(v | 0); return b; }));
@@ -42,11 +43,11 @@ function buildNif(fov) {
 }
 
 // Self-check: read the vertices back from the file bytes and project them to the screen edges.
-function check(nif, fov) {
+function check(nif) {
   const start = nif.indexOf(Buffer.from([0, 0, 0, 0, 4, 0, 0, 0, 1])) + 9; // vertex data follows group 0, 4 vertices, keep, compress, hasVertices
   for (const [i, [sx, sy]] of [[1, -1], [1, 1], [-1, -1], [-1, 1]].entries()) {
     const at = k => nif.readFloatLE(start + 12 * i + 4 * k) * MODEL_SCALE;
-    assert(Math.abs(at(0) / halfView(fov) / sx - OVERSCAN) < 1e-4 && Math.abs(at(2) / halfView(fov) / ASPECT / sy - OVERSCAN) < 1e-4, `corner ${i} misses the screen corner`);
+    assert(Math.abs(at(0) / HALF_VIEW / sx - OVERSCAN) < 1e-4 && Math.abs(at(2) / HALF_VIEW / ASPECT / sy - OVERSCAN) < 1e-4, `corner ${i} misses the screen corner`);
   }
 }
 
@@ -54,18 +55,14 @@ const FXC = 'C:/Program Files (x86)/Windows Kits/10/bin/10.0.26100.0/x64/fxc.exe
 const root = __dirname, dist = path.join(root, 'dist');
 fs.mkdirSync(dist, { recursive: true });
 execFileSync('cmd.exe', ['/c', path.join(root, 'plugin', 'build.bat')], { stdio: 'inherit' });
-for (const fov of [75, 95]) { // fDefaultFOV of the Debug Mode and Begin Again - Plus profiles
-  const nif = buildNif(fov), stage = path.join(root, 'build', `fov${fov}`), zip = path.join(dist, `RaceMenuTest-FOV${fov}.zip`);
-  check(nif, fov);
-  fs.rmSync(stage, { recursive: true, force: true });
-  fs.cpSync(path.join(root, 'src'), stage, { recursive: true });
-  fs.mkdirSync(path.join(stage, 'Meshes/Terminals'), { recursive: true });
-  fs.writeFileSync(path.join(stage, 'Meshes/Terminals/NV_reflectron_UI.NIF'), nif);
-  fs.mkdirSync(path.join(stage, 'Shaders/Loose'), { recursive: true });
-  execFileSync(FXC, ['/nologo', '/T', 'ps_2_0', '/Fo', path.join(stage, 'Shaders/Loose/ISTV.pso'), path.join(root, 'shaders/ISTV.hlsl')]);
-  fs.mkdirSync(path.join(stage, 'NVSE/Plugins'), { recursive: true });
-  fs.copyFileSync(path.join(root, 'build/plugin/RaceMenu.dll'), path.join(stage, 'NVSE/Plugins/RaceMenu.dll'));
-  fs.rmSync(zip, { force: true });
-  execFileSync('C:/Windows/System32/tar.exe', ['-a', '-cf', zip, '-C', stage, 'Menus', 'Meshes', 'Shaders', 'NVSE']);
-  console.log(zip);
-}
+const nif = buildNif(), stage = path.join(root, 'build/stage'), zip = path.join(dist, 'RaceMenu.zip');
+check(nif);
+fs.rmSync(stage, { recursive: true, force: true });
+fs.cpSync(path.join(root, 'src'), stage, { recursive: true });
+for (const dir of ['Meshes/Terminals', 'Shaders/Loose', 'NVSE/Plugins']) fs.mkdirSync(path.join(stage, dir), { recursive: true });
+for (const name of ['NV_reflectron_UI', 'BarberInterface01', 'PlasticSurgeryInterface01']) fs.writeFileSync(path.join(stage, `Meshes/Terminals/${name}.NIF`), nif);
+execFileSync(FXC, ['/nologo', '/T', 'ps_2_0', '/Fo', path.join(stage, 'Shaders/Loose/ISTV.pso'), path.join(root, 'shaders/ISTV.hlsl')]);
+fs.copyFileSync(path.join(root, 'build/plugin/RaceMenu.dll'), path.join(stage, 'NVSE/Plugins/RaceMenu.dll'));
+fs.rmSync(zip, { force: true });
+execFileSync('C:/Windows/System32/tar.exe', ['-a', '-cf', zip, '-C', stage, 'Menus', 'Meshes', 'Shaders', 'NVSE']);
+console.log(zip);
