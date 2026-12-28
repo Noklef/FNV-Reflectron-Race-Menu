@@ -1,7 +1,7 @@
 <!-- race_sex_menu.xml: full-screen race menu. Based on the original game file.
 	The model shows only y 120..840 of the 1280x960 menu space, so keep everything inside that range.
 	Tile names, ids 0-5 and 100-105, and templates are used by the game code. Do not rename them.
-	Ids 200-208 and user7/user8 are used by RaceMenu.dll. -->
+	Ids 200-208 and 210, and user7/user8 of the menu and of the sliders, are used by RaceMenu.dll. -->
 <menu name="RaceSexMenu">
 	<class> &RaceSexMenu; </class>
 	<stackingtype> &no_click_past; </stackingtype>
@@ -16,6 +16,8 @@
 	<user2></user2>		<!-- slider bar right -->
 	<user7> 0 </user7>	<!-- set by RaceMenu.dll: 0, 1 = new character, 2 = barber, 3 = surgeon -->
 	<user8> 0 </user8>	<!-- set by RaceMenu.dll: 1 = female -->
+
+	<_PCButton_R> RSM_reset_slider </_PCButton_R>	<!-- the game clicks this tile when R is pressed -->
 
 	<!-- reserved params for FORenderedMenuRaceSex::OnMenuOpen -->
 	<!-- Full-in -->
@@ -387,6 +389,15 @@
 			<depth> 100 </depth>
 		</hotrect>
 
+		<hotrect name="RSM_reset_slider">	<!-- only for the R key, it has no size -->
+			<id> 210 </id>
+			<target> &true; </target>
+			<visible> &true; </visible>
+			<width> 0 </width>
+			<height> 0 </height>
+			<clicksound>UIMenuPrevNext</clicksound>
+		</hotrect>
+
 		<!-- key hints -->
 		<image name="RSM_strip_bottom">
 			<filename> solid.dds </filename>
@@ -419,7 +430,7 @@
 			<x> 640 </x>
 			<y> 810 </y>
 			<alpha> 170 </alpha>
-			<string>Shift + Left / Right: category  |  Enter: select  |  Drag: rotate  |  Wheel: zoom</string>
+			<string>Shift + Left / Right: category  |  Enter: select  |  R: reset slider  |  Drag: rotate  |  Wheel: zoom</string>
 		</text>
 		<text name="RSM_hint_controller">
 			<visible> <copy src="globals()" trait="_Has360Controller"/> <eq> 1 </eq> </visible>
@@ -430,7 +441,7 @@
 			<x> 640 </x>
 			<y> 810 </y>
 			<alpha> 170 </alpha>
-			<string>LB / RB: category  |  A: select  |  B: back  |  Right stick: rotate and zoom</string>
+			<string>LB / RB: category  |  A: select  |  X: reset slider  |  B: back  |  Right stick: rotate and zoom</string>
 		</text>
 	</rect> <!-- NOGLOW_BRANCH -->
 
@@ -538,17 +549,19 @@
 			<filename> solid.dds </filename>
 			<texatlas> Interface\InterfaceShared.tai </texatlas>
 			<brightness> 64 </brightness>
+			<user7>		<!-- 1 = highlighted -->
+				<copy src="me()" trait="mouseover"/>
+				<add src="child(RSM_slider_arrow_left)" trait="mouseover"/>
+				<add src="child(RSM_slider_bar_left)" trait="mouseover"/>
+				<add src="child(RSM_slider_marker)" trait="mouseover"/>
+				<add src="child(RSM_slider_bar_right)" trait="mouseover"/>
+				<add src="child(RSM_slider_arrow_right)" trait="mouseover"/>
+				<eq> 1 </eq>
+			</user7>
+			<user8> 0 </user8>	<!-- start value -->
 			<alpha>
 				<copy> 255 </copy>
-				<onlyif>
-					<copy src="me()" trait="mouseover"/>
-					<add src="child(RSM_slider_arrow_left)" trait="mouseover"/>
-					<add src="child(RSM_slider_bar_left)" trait="mouseover"/>
-					<add src="child(RSM_slider_marker)" trait="mouseover"/>
-					<add src="child(RSM_slider_bar_right)" trait="mouseover"/>
-					<add src="child(RSM_slider_arrow_right)" trait="mouseover"/>
-					<eq> 1 </eq>
-				</onlyif>
+				<mult src="me()" trait="user7"/>
 			</alpha>
 			<target> <copy src="me()" trait="_enabled"/> </target>
 			<x> 10 </x>

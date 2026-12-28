@@ -94,27 +94,33 @@ struct Frustum { float left, right, top, bottom, nearPlane, farPlane; bool ortho
 struct Camera { BYTE pad00[0xDC]; Frustum frustum; };
 struct RenderedMenu { BYTE pad00[0x100]; Object* scene; Camera* camera; Object* lights; };
 struct Setting { void* vtable; float value; const char* name; };
+struct Option { Tile* tile; int type; void* data; };
+struct OptionNode { OptionNode *next, *previous; Option* option; };
+struct OptionList { OptionNode* head; };
 struct RaceSexMenu {
     void** vtable;
     Tile* root;
-    BYTE pad08[0x78 - 0x08];
+    BYTE pad08[0x28 - 0x08];
+    OptionList* lists[20];  // 0x28
     Tile* background;       // 0x78, id 0. The tabs are its children
     BYTE pad7c[0x88 - 0x7C];
     Tile *back, *next;      // 0x88, 0x8C
     BYTE pad90[0xA0 - 0x90];
     float start[3], end[3]; // 0xA0, 0xAC, where the character stands at zoom 0 and 1. The third value is a fraction of its height
-    BYTE padB8[0xC8 - 0xB8];
+    BYTE padB8[0xC4 - 0xB8];
+    Option* active;         // 0xC4, the slider that the mouse moves, or the one for SliderRelease
     float zoomTarget, zoomSpeed, zoom;  // 0xC8
     Object* scene;          // 0xD4, holds the character and its lights
     void* npc;              // 0xD8
     BYTE padDC[0x120 - 0xDC];
     int lastList;           // 0x120, the list where the next button is DONE
 };
-static_assert(offsetof(RaceSexMenu, back) == 0x88 && offsetof(RaceSexMenu, start) == 0xA0 && offsetof(RaceSexMenu, npc) == 0xD8 && offsetof(RaceSexMenu, lastList) == 0x120, "layout");
+static_assert(offsetof(RaceSexMenu, back) == 0x88 && offsetof(RaceSexMenu, start) == 0xA0 && offsetof(RaceSexMenu, active) == 0xC4 && offsetof(RaceSexMenu, npc) == 0xD8 && offsetof(RaceSexMenu, lastList) == 0x120, "layout");
 
-enum { kVisible = 0xFA3, kString = 0xFC4, kClickSound = 0xFCB, kUser0 = 0x1004, kUser7 = 0x100B, kUser8 = 0x100C };
-enum { kFirstTabID = 200, kNumTabs = 9 };
-enum { kRight = 3, kLeft = 4, kLB = 13, kRB = 14 };  // the game sends Shift + Left / Right as LB / RB
+enum { kVisible = 0xFA3, kString = 0xFC4, kClickSound = 0xFCB, kUser0 = 0x1004, kUser5 = 0x1009, kUser7 = 0x100B, kUser8 = 0x100C };
+enum { kFirstTabID = 200, kNumTabs = 9, kResetID = 210 };
+enum { kHairPreset = 29, kRed = 30, kBlue = 32, kShape = 34, kTone = 35 };  // option types
+enum { kRight = 3, kLeft = 4, kX = 11, kLB = 13, kRB = 14 };  // the game sends Shift + Left / Right as LB / RB
 enum { kDoClick = 3, kDoIdle = 11, kDoGamepad = 14 };  // vtable slots
 
 static const auto GetFloat = (float(__thiscall*)(Tile*, int))0x00A011B0;
@@ -136,6 +142,12 @@ static const auto InitUpdate = (void(__thiscall*)(void*, float, bool, bool))0x00
 static const auto UpdateObject = (void(__thiscall*)(void*, void*))0x00A59C60;
 static const auto CreateLists = (void(__thiscall*)(RaceSexMenu*, int))0x007ACB60;  // RaceSexMenu::_Create
 
+static const auto SetValue = (bool(__thiscall*)(Option*, int))0x007B3760;
+static const auto GetValue = (int(__thiscall*)(Option*))0x007B3740;
+static const auto SliderRelease = (void(__thiscall*)(RaceSexMenu*))0x007B4B50;
+static const auto SetHairColorSliders = (void(__thiscall*)(RaceSexMenu*, DWORD))0x007AFA40;
+static const auto ChangeHairColor = (void(__thiscall*)(RaceSexMenu*))0x007B3660;
+static const auto CopyHeadData = (void(__thiscall*)(void*, void*))0x00603790;
 static void** const kVtable = (void**)0x01075974;
 static void(__thiscall* DoClick)(RaceSexMenu*, int, Tile*);
 static void(__thiscall* DoIdle)(RaceSexMenu*);
@@ -254,10 +266,55 @@ static void LimitZoom() {
         if (*(WORD*)code == 0x35FF && *(const float**)(code + 2) != &limit) Write((void*)(code + 2), (DWORD)&limit);
 }
 
+// What the reset controls go back to: the character when the menu opened, or after the last new sex, race or preset.
+static struct { bool valid; DWORD hairColor; } start;
+
+static void SaveStart(RaceSexMenu* menu) {
+    start.valid = true;
+    start.hairColor = *(DWORD*)((BYTE*)menu->npc + 0x1D8);
+    for (OptionList* list : menu->lists)
+        for (OptionNode* node = list->head; node; node = node->next)
+            if (node->option->type >= kRed && node->option->type <= kTone) SetFloat(node->option->tile, kUser8, (float)GetValue(node->option), true);
+}
+
+// SliderRelease -> TESNPC::CopyHeadData: a new preset, also after a new sex or race. The sliders follow later in the same frame.
+static void __fastcall OnCopyHeadData(void* npc, void*, void* preset) {
+    CopyHeadData(npc, preset);
+    start.valid = false;
+}
+
+static void ResetHairColor(RaceSexMenu* menu) {
+    SetHairColorSliders(menu, start.hairColor);
+    ChangeHairColor(menu);
+    for (OptionNode* node = menu->lists[6]->head; node; node = node->next) {
+        if (node->option->type != kHairPreset) continue;
+        SetString(node->option->tile, kUser5, *(const char**)0x011D352C, true);  // "Custom"
+        SetValue(node->option, 0);
+    }
+}
+
+// Resets the highlighted slider. Preset and Age are left alone: the game does not know their value when the menu opens.
+static void ResetSlider(RaceSexMenu* menu) {
+    const int list = (int)GetFloat(menu->root, kUser0);
+    if (list >= 20 || !start.valid || menu->active) return;
+    for (OptionNode* node = menu->lists[list]->head; node; node = node->next) {
+        Option* option = node->option;
+        if (!GetFloat(option->tile, kUser7)) continue;
+        if (option->type == kHairPreset) ResetHairColor(menu);
+        else if (option->type >= kRed && option->type <= kTone && SetValue(option, (int)GetFloat(option->tile, kUser8))) {
+            menu->active = option;
+            SliderRelease(menu);
+            menu->active = 0;
+        }
+        return;
+    }
+}
+
 static void __fastcall OnCreateLists(RaceSexMenu* menu, void*, int context) {
     FitScreen();
     LimitZoom();
     CreateLists(menu, context);
+    start.valid = false;
     cameraReady = false;
     view = context < 2;  // the barber and surgeon start with a face list
     placedHeight = -1;
@@ -289,18 +346,28 @@ static bool ChangeTab(RaceSexMenu* menu, int step) {
 
 static void __fastcall OnClick(RaceSexMenu* menu, void*, int id, Tile* tile) {
     if (tile && id >= kFirstTabID && id < kFirstTabID + kNumTabs) SetActiveList(menu, (int)GetFloat(tile, kUser0));
-    else DoClick(menu, id, tile);
+    else if (id == kResetID) ResetSlider(menu);
+    else {
+        const bool load = CurrentList(menu) == 0x60 && (id < 0 || id > 5);  // a preset in the list of Character Preset Menu
+        DoClick(menu, id, tile);
+        if (load) start.valid = false;
+    }
 }
 
 static bool __fastcall OnGamepad(RaceSexMenu* menu, void*, int button, float value) {
     const bool top = IsTopMenuID(0x40C);
     // After the last tab, RB does what it does in the original menu: it asks if the character is done.
     if (top && (button == kLB || button == kRB) && ChangeTab(menu, button == kRB ? 1 : -1)) return true;
+    if (top && button == kX) {
+        ResetSlider(menu);
+        return true;
+    }
     if (DoGamepad(menu, button, value)) return true;
     return top && (button == kLeft || button == kRight) && ChangeTab(menu, button == kRight ? 1 : -1);
 }
 
 static void __fastcall OnIdle(RaceSexMenu* menu, void*) {
+    if (!start.valid && !menu->active) SaveStart(menu);
     int list = CurrentList(menu);
     // The lists 3 (Hair) and 4 (Customize) only link to lists that have a tab.
     if (list == 3 || list == 4) SetActiveList(menu, list = list == 3 ? 5 : 9);
@@ -353,6 +420,9 @@ extern "C" __declspec(dllexport) bool NVSEPlugin_Load(const NVSEInterface*) {
     if (colour[0] && colour[1] && colour[2])
         for (int i = 0; i < 3; i++) Write(colour[i], *(float*)colour[i] == original[i] ? *(DWORD*)&background[i] : (DWORD)&background[i]);
     else Log("background NOT changed: the game code is not as expected");
+    BYTE* copyCall = FindCall((BYTE*)0x007B4B50, 1582, 0x00603790);  // RaceSexMenu::SliderRelease -> TESNPC::CopyHeadData
+    if (copyCall) Write(copyCall + 1, (DWORD)&OnCopyHeadData - (DWORD)(copyCall + 5));
+    else Log("reset always goes back to the opening of the menu: the game code is not as expected");
     *(void**)&DoClick = HookSlot(kDoClick, &OnClick);
     *(void**)&DoIdle = HookSlot(kDoIdle, &OnIdle);
     *(void**)&DoGamepad = HookSlot(kDoGamepad, &OnGamepad);
