@@ -156,6 +156,7 @@ How it works:
 - Left out: shape 10 (the same as the jaw slider), 34 (lip size in reverse), 51 (a second "sellion depth"), tone 20 and 21 (eye colour, no visible effect).
 - The skin sliders must stay in list 19. The game reads every slider in lists 10-18 as a shape slider.
 - The 26 controls for asymmetry are not used: the game's slider code only handles the symmetric ones.
+- `[E]` in front of a name marks the experimental sliders. Remove it when they are accepted.
 - Limits: the new names are English only.
 
 Done when the new sliders work in game for both sexes, also with reset and undo.
