@@ -441,7 +441,7 @@
 			<x> 640 </x>
 			<y> 810 </y>
 			<alpha> 170 </alpha>
-			<string>LB / RB: category  |  A: select  |  X: reset slider  |  B: back  |  Right stick: rotate and zoom</string>
+			<string>LT / RT: category  |  A: select  |  X: reset slider  |  B: back  |  Right stick: rotate and zoom</string>
 		</text>
 	</rect> <!-- NOGLOW_BRANCH -->
 

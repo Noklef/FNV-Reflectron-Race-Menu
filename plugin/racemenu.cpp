@@ -150,7 +150,7 @@ static_assert(offsetof(RaceSexMenu, back) == 0x88 && offsetof(RaceSexMenu, start
 enum { kVisible = 0xFA3, kString = 0xFC4, kClickSound = 0xFCB, kUser0 = 0x1004, kUser5 = 0x1009, kUser7 = 0x100B, kUser8 = 0x100C };
 enum { kFirstTabID = 200, kNumTabs = 9, kResetID = 210 };
 enum { kHairPreset = 29, kRed = 30, kBlue = 32, kShape = 34, kTone = 35, kResetAll = 36 };  // option types. The last one is ours
-enum { kRight = 3, kLeft = 4, kX = 11, kLB = 13, kRB = 14 };  // the game sends Shift + Left / Right as LB / RB
+enum { kRight = 3, kLeft = 4, kX = 11, kLT = 13, kRT = 14 };  // the game sends Shift + Left / Right as LT / RT
 enum { kDoClick = 3, kDoIdle = 11, kDoGamepad = 14 };  // vtable slots
 
 static const auto GetFloat = (float(__thiscall*)(Tile*, int))0x00A011B0;
@@ -417,8 +417,8 @@ static void __fastcall OnClick(RaceSexMenu* menu, void*, int id, Tile* tile) {
 
 static bool __fastcall OnGamepad(RaceSexMenu* menu, void*, int button, float value) {
     const bool top = IsTopMenuID(0x40C);
-    // After the last tab, RB does what it does in the original menu: it asks if the character is done.
-    if (top && (button == kLB || button == kRB) && ChangeTab(menu, button == kRB ? 1 : -1)) return true;
+    // After the last tab, RT does what it does in the original menu: it asks if the character is done.
+    if (top && (button == kLT || button == kRT) && ChangeTab(menu, button == kRT ? 1 : -1)) return true;
     if (top && button == kX) {
         ResetSlider(menu);
         return true;
