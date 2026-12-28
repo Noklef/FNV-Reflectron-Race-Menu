@@ -1,6 +1,6 @@
 # Race menu for FNV / TTW: plan
 
-Status (2026-12-28): plan agreed, nothing built. The engine facts below come from reading code. They are not tested in game.
+Status (2026-12-28): phase 0 passed in game at 2560x1440 (Begin Again - Plus). Phase 1 is in test: the menu, tabs, panel and sliders show correctly in game. Not confirmed yet: presets, save and reload, barber, surgeon. Next: finish that test, then phase 2.
 
 ## Goal
 
@@ -75,6 +75,14 @@ If this fails, the plugin must draw the menu itself. Stop and re-plan before doi
 - xNVSE plugin: category bar input, shorter category sets for contexts 2 and 3.
 - Same quad for `BarberInterface01.NIF` and `PlasticSurgeryInterface01.NIF`.
 
+How it works:
+- Tabs and their option lists: Sex 0, Race 1, Face 2, Features 9 (sub-lists 10-18), Skin tone 19, Eyes 8, Hair 5, Hair color 6, Facial hair 7. The XML decides which tabs are visible. The plugin gives it the context (`user7`) and the sex (`user8`).
+- The engine lists 3 (Hair) and 4 (Customize) only link to other lists. The plugin opens Hair style and Features in their place.
+- The plugin keeps menu `+0x120` (the "last list") equal to the open list, so DONE is available everywhere.
+- Before the menu opens, the plugin sets `fRaceSexMenuScale` from the FOV, and the same distance and offsets for all contexts. One zip fits all FOVs.
+- Style: font 3, flat dark panels, thin lines and fades from the shared interface atlas. The game cannot scale text from XML, only the font can change. The text baseline is 16 units below the `y` of a text tile.
+- Limits: tab names are English only. 16:9 screens only.
+
 Done when a full character can be created, saved and reloaded.
 
 ### 2. Character view
@@ -96,9 +104,9 @@ Done when face and full body are both framed well for both sexes and for short a
 ## Risks
 
 - The menu texture may be too small for sharp full-screen text (phase 0).
-- The quad size depends on `fDefaultFOV` x `fRenderedTerminalFOV`. The test ships one build per FOV (75 and 95). The plugin should set the size at run time (phase 1).
+- The quad size depends on `fDefaultFOV` x `fRenderedTerminalFOV`. The plugin sets the size each time the menu opens.
 - The game's `ISTV.pso` shader splits the screen at u = 0.56 and enlarges the right part. The mod replaces it, so it needs Shader Loader - NVSE. Only the race menu uses this shader.
-- The mouse code repeats that split (`Pick`, 0x007FB790). `RaceMenu.dll` turns it off. If the code in memory is not as expected, it changes nothing and says so in `Data\NVSE\Plugins\RaceMenu.log`.
+- The mouse code repeats that split (`Pick`, 0x007FB790). `RaceMenu.dll` turns it off. If the code in memory is not as expected, the plugin changes nothing and says so in `Data\NVSE\Plugins\RaceMenu.log`.
 - The game places the character left of centre, for the old face window. Phase 2 must move it to the right of the panel.
 - Character Preset Menu may place its buttons by the old layout or hook the same functions.
 - VUI+ is a UI replacement, not a framework. An update can rename the values we use.
