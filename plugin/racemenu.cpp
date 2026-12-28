@@ -288,6 +288,7 @@ static const auto GetValue = (int(__thiscall*)(Option*))0x007B3740;
 static const auto SliderRelease = (void(__thiscall*)(RaceSexMenu*))0x007B4B50;
 static const auto SyncFaceSliders = (void(__thiscall*)(RaceSexMenu*, int))0x007B18F0;
 static const auto UpdateHead = (void(__thiscall*)(RaceSexMenu*, int, int, int))0x007B1E70;
+static const auto UpdatePlayer3D = (void(__thiscall*)(RaceSexMenu*))0x007B1AE0;
 static const auto UpdateBody = (void(__thiscall*)(RaceSexMenu*))0x007B25A0;
 static const auto UpdateHair = (bool(__thiscall*)(RaceSexMenu*, bool))0x007B2B50;
 static const auto UpdateEyes = (bool(__thiscall*)(RaceSexMenu*))0x007B27C0;
@@ -437,17 +438,15 @@ static void LimitZoom() {
 
 // FORenderedMenuRaceSex::OnIdle -> Actor::UpdateAnimationMovement.
 static void __fastcall OnAnimate(void* player, void*, void* animation, float time) {
-    static void* race;
-    static int sex;
-    RaceSexMenu* menu = theMenu;
-    if (menu && (GetRace(menu->npc) != race || GetSex(menu->npc) != sex)) {
-        race = GetRace(menu->npc);
-        sex = GetSex(menu->npc);
-        framesToSettle = kFramesToSettle;
-    }
     if (framesToSettle) framesToSettle--;
     else if (!animate) return;
     Animate(player, animation, time);
+}
+
+// RaceSexMenu::UpdatePlayerBody, which builds a new body for a new sex, race, preset or face, -> NiUpdatePlayer3D.
+static void __fastcall OnNewBody(RaceSexMenu* menu) {
+    framesToSettle = kFramesToSettle;
+    UpdatePlayer3D(menu);
 }
 
 static int ReadSetting(const char* name, int standard) {  // written by MCM
@@ -483,7 +482,7 @@ static bool __fastcall OnUpdate(void* rendered) {
 static void HookPanning() {
     BYTE* call = (BYTE*)0x007FE4EA;  // the first call of FORenderedMenuRaceSex::OnIdle
     const DWORD target = (DWORD)(call + 5) + *(DWORD*)(call + 1);
-    if (*call != 0xE8 || target == (DWORD)&OnUpdate) return;
+    if (*call != 0xE8 || previousUpdate) return;  // once only, or two plugins that chain here call each other forever
     *(DWORD*)&previousUpdate = target;
     Write(call + 1, (DWORD)&OnUpdate - (DWORD)(call + 5));
 }
@@ -614,6 +613,7 @@ static void Undo(RaceSexMenu* menu) {
     static Step step;
     if (menu->active || CurrentList(menu) >= 20 || !history.Undo(step)) return;
     const Look& look = step.look;
+    if (GetRace(menu->npc) != look.race && !FindOption(menu->lists[1], kRace, look.race)) return;  // a race that the menu does not offer
     if (GetSex(menu->npc) != look.sex) ClickOption(menu, 0, look.sex == 1 ? kFemale : kMale, 0);
     if (GetRace(menu->npc) != look.race) ClickOption(menu, 1, kRace, look.race);
 
@@ -669,7 +669,6 @@ static void AddMoreSliders(RaceSexMenu* menu) {
     const int low = (int)(((Setting*)0x011DA6A4)->value * 10), high = (int)(((Setting*)0x011DA6DC)->value * 10);  // fRSMFaceSliderDefaultMin, Max
     for (const auto& slider : kMoreSliders) {
         Option* option = AddSlider(menu->lists[slider.list], slider.name, slider.type, low, high, 0, 0.25f);
-        if (!option) continue;
         option->data = (void*)slider.control;
         MoveLastBelow(menu->lists[slider.list], slider.after);
     }
@@ -820,6 +819,9 @@ extern "C" __declspec(dllexport) bool NVSEPlugin_Load(const NVSEInterface*) {
     BYTE* copyCall = FindCall((BYTE*)0x007B4B50, 1582, 0x00603790);  // RaceSexMenu::SliderRelease -> TESNPC::CopyHeadData
     if (copyCall) Write(copyCall + 1, (DWORD)&OnCopyHeadData - (DWORD)(copyCall + 5));
     else Log("reset always goes back to the opening of the menu: the game code is not as expected");
+    BYTE* bodyCall = FindCall((BYTE*)0x007B25A0, 0x220, 0x007B1AE0);  // RaceSexMenu::UpdatePlayerBody -> NiUpdatePlayer3D
+    if (bodyCall) Write(bodyCall + 1, (DWORD)&OnNewBody - (DWORD)(bodyCall + 5));
+    else Log("without animation, a new body may miss its pose: the game code is not as expected");
     *(void**)&DoClick = HookSlot(kDoClick, &OnClick);
     *(void**)&DoStillDown = HookSlot(kDoStillDown, &OnDrag);
     *(void**)&DoIdle = HookSlot(kDoIdle, &OnIdle);
