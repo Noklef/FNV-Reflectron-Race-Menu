@@ -12,19 +12,39 @@ const V_TOP = 120 / 960, V_BOTTOM = 840 / 960;
 
 const HALF_VIEW = DISTANCE * FRUSTUM * Math.tan(FOV * Math.PI / 180 * TERMINAL_FOV); // half the visible width at the quad
 
-function buildNif() {
+const u8 = (...a) => Buffer.from(a);
+const u16 = (...a) => Buffer.concat(a.map(v => { const b = Buffer.alloc(2); b.writeUInt16LE(v); return b; }));
+const i32 = (...a) => Buffer.concat(a.map(v => { const b = Buffer.alloc(4); b.writeInt32LE(v | 0); return b; }));
+const f32 = (...a) => Buffer.concat(a.map(v => { const b = Buffer.alloc(4); b.writeFloatLE(v); return b; }));
+const cat = (...a) => Buffer.concat(a);
+const str = s => cat(i32(s.length), Buffer.from(s, 'latin1'));
+const object = (name, props, at = [0, 0, 0]) => cat(i32(name, 0, -1, 0x8000e), f32(...at, 1, 0, 0, 0, 1, 0, 0, 0, 1, 1), i32(props.length, ...props, -1));
+const node = (name, ...children) => cat(object(name, []), i32(children.length, ...children, 0));
+
+function nif(strings, blocks) {
+  const types = [...new Set(blocks.map(b => b[0]))];
+  return cat(Buffer.from('Gamebryo File Format, Version 20.2.0.7\n'), i32(0x14020007), u8(1), i32(11, blocks.length, 34),
+    u8(1, 0, 1, 0, 1, 0), u16(types.length), ...types.map(str), u16(...blocks.map(b => types.indexOf(b[0]))), i32(...blocks.map(b => b[1].length)),
+    i32(strings.length, Math.max(...strings.map(s => s.length))), ...strings.map(str), i32(0), ...blocks.map(b => b[1]), i32(1, 0));
+}
+
+// The lights for the character. RaceMenu.dll keeps them fixed to the camera: +X is screen right, -Y is towards the camera,
+// +Z is up, and the feet are at 0. Their reach comes from the game: three times the size of the character.
+function buildLights() {
+  const light = (name, at, strength, colour) =>
+    ['NiPointLight', cat(object(name, [], at), u8(1), i32(0), f32(strength, 0, 0, 0, ...colour, ...colour, 1, 0, 0))];
+  return nif(['PlayerFaceLights01', 'Key', 'Fill', 'Rim'], [
+    ['BSFadeNode', node(0, 1, 2, 3)],
+    light(1, [-45, -70, 150], 1.2, [1, 0.957, 0.859]),
+    light(2, [70, -60, 70], 0.5, [0.86, 0.9, 1]),
+    light(3, [35, 60, 150], 1.5, [0.859, 0.859, 1]),
+  ]);
+}
+
+function buildScreen() {
   const x = HALF_VIEW / MODEL_SCALE * OVERSCAN, z = x * ASPECT;
-  const u8 = (...a) => Buffer.from(a);
-  const u16 = (...a) => Buffer.concat(a.map(v => { const b = Buffer.alloc(2); b.writeUInt16LE(v); return b; }));
-  const i32 = (...a) => Buffer.concat(a.map(v => { const b = Buffer.alloc(4); b.writeInt32LE(v | 0); return b; }));
-  const f32 = (...a) => Buffer.concat(a.map(v => { const b = Buffer.alloc(4); b.writeFloatLE(v); return b; }));
-  const str = s => Buffer.concat([i32(s.length), Buffer.from(s, 'latin1')]);
-  const cat = (...a) => Buffer.concat(a);
-  const strings = ['NV_Reflectron', 'Screen', 'Screen:0'];
-  const object = (name, props) => cat(i32(name, 0, -1, 0x8000e), f32(0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, 1), i32(props.length, ...props, -1));
-  const node = (name, child) => cat(object(name, []), i32(1, child, 0));
   const each = (...v) => cat(...[0, 1, 2, 3].map(() => f32(...v)));
-  const blocks = [
+  return nif(['NV_Reflectron', 'Screen', 'Screen:0'], [
     ['BSFadeNode', node(0, 1)],
     ['NiNode', node(1, 2)], // the engine looks for an object with the exact name "Screen"
     ['NiTriStrips', cat(object(2, [3, 4]), i32(5, -1, 0, 0), u8(0))],
@@ -36,17 +56,14 @@ function buildNif() {
       f32(0, 0, 0, Math.hypot(x, z)), u8(0),
       f32(1, V_BOTTOM, 1, V_TOP, 0, V_BOTTOM, 0, V_TOP),
       u16(0x4000), i32(-1), u16(2, 1, 4), u8(1), u16(0, 1, 2, 3))],
-  ];
-  return cat(Buffer.from('Gamebryo File Format, Version 20.2.0.7\n'), i32(0x14020007), u8(1), i32(11, blocks.length, 34),
-    u8(1, 0, 1, 0, 1, 0), u16(blocks.length), ...blocks.map(b => str(b[0])), u16(...blocks.keys()), i32(...blocks.map(b => b[1].length)),
-    i32(strings.length, Math.max(...strings.map(s => s.length))), ...strings.map(str), i32(0), ...blocks.map(b => b[1]), i32(1, 0));
+  ]);
 }
 
 // Self-check: read the vertices back from the file bytes and project them to the screen edges.
-function check(nif) {
-  const start = nif.indexOf(Buffer.from([0, 0, 0, 0, 4, 0, 0, 0, 1])) + 9; // vertex data follows group 0, 4 vertices, keep, compress, hasVertices
+function check(screen) {
+  const start = screen.indexOf(Buffer.from([0, 0, 0, 0, 4, 0, 0, 0, 1])) + 9; // vertex data follows group 0, 4 vertices, keep, compress, hasVertices
   for (const [i, [sx, sy]] of [[1, -1], [1, 1], [-1, -1], [-1, 1]].entries()) {
-    const at = k => nif.readFloatLE(start + 12 * i + 4 * k) * MODEL_SCALE;
+    const at = k => screen.readFloatLE(start + 12 * i + 4 * k) * MODEL_SCALE;
     assert(Math.abs(at(0) / HALF_VIEW / sx - OVERSCAN) < 1e-4 && Math.abs(at(2) / HALF_VIEW / ASPECT / sy - OVERSCAN) < 1e-4, `corner ${i} misses the screen corner`);
   }
 }
@@ -55,12 +72,13 @@ const FXC = 'C:/Program Files (x86)/Windows Kits/10/bin/10.0.26100.0/x64/fxc.exe
 const root = __dirname, dist = path.join(root, 'dist');
 fs.mkdirSync(dist, { recursive: true });
 execFileSync('cmd.exe', ['/c', path.join(root, 'plugin', 'build.bat')], { stdio: 'inherit' });
-const nif = buildNif(), stage = path.join(root, 'build/stage'), zip = path.join(dist, 'RaceMenu.zip');
-check(nif);
+const screen = buildScreen(), stage = path.join(root, 'build/stage'), zip = path.join(dist, 'RaceMenu.zip');
+check(screen);
 fs.rmSync(stage, { recursive: true, force: true });
 fs.cpSync(path.join(root, 'src'), stage, { recursive: true });
 for (const dir of ['Meshes/Terminals', 'Shaders/Loose', 'NVSE/Plugins']) fs.mkdirSync(path.join(stage, dir), { recursive: true });
-for (const name of ['NV_reflectron_UI', 'BarberInterface01', 'PlasticSurgeryInterface01']) fs.writeFileSync(path.join(stage, `Meshes/Terminals/${name}.NIF`), nif);
+for (const name of ['NV_reflectron_UI', 'BarberInterface01', 'PlasticSurgeryInterface01']) fs.writeFileSync(path.join(stage, `Meshes/Terminals/${name}.NIF`), screen);
+fs.writeFileSync(path.join(stage, 'Meshes/Terminals/PlayerFaceLights01.NIF'), buildLights());
 execFileSync(FXC, ['/nologo', '/T', 'ps_2_0', '/Fo', path.join(stage, 'Shaders/Loose/ISTV.pso'), path.join(root, 'shaders/ISTV.hlsl')]);
 fs.copyFileSync(path.join(root, 'build/plugin/RaceMenu.dll'), path.join(stage, 'NVSE/Plugins/RaceMenu.dll'));
 fs.rmSync(zip, { force: true });

@@ -169,7 +169,7 @@ static void Update(void* object) {
 
 static void UpdateView(RaceSexMenu* menu, int list) {
     RenderedMenu* rendered = GetRenderedMenu(GetInterface());
-    if (!menu->scene || !rendered || rendered->scene != menu->scene || !rendered->camera) return;  // not open yet
+    if (!menu->scene || !rendered || rendered->scene != menu->scene || !rendered->camera || !rendered->lights) return;  // not open yet
     if (!cameraReady) {
         cameraReady = true;
         // The original view is square, but the picture is 4:3, so the character looks too wide. The shift moves the character to
@@ -201,6 +201,15 @@ static void UpdateView(RaceSexMenu* menu, int list) {
         moving = moving && fabsf(left) > step;
         if (!moving) menu->zoomTarget = menu->zoom;
     }
+
+    // The lights hang on the scene that turns with the character. Turn them back, so they stay fixed to the camera.
+    const auto& turn = menu->scene->rotate;
+    const float size = sqrtf(turn[0][0] * turn[0][0] + turn[1][0] * turn[1][0]);
+    if (size == 0) return;
+    const float back[3][3] = {{turn[0][0] / size, turn[1][0] / size, 0}, {turn[0][1] / size, turn[1][1] / size, 0}, {0, 0, 1}};
+    if (!memcmp(rendered->lights->rotate, back, sizeof back)) return;
+    memcpy(rendered->lights->rotate, back, sizeof back);
+    Update(rendered->lights);
 }
 
 static void __fastcall OnCreateLists(RaceSexMenu* menu, void*, int context) {
