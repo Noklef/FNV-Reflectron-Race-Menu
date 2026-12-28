@@ -222,6 +222,7 @@ static const auto GetRenderedMenu = (RenderedMenu*(__thiscall*)(void*))0x00707AF
 static const auto HasController = (bool(__cdecl*)())0x004B71D0;
 static const auto GetActorHeight = (float(__thiscall*)(void*))0x008853A0;
 static const auto Animate = (void(__thiscall*)(void*, void*, float))0x008885E0;  // Actor::UpdateAnimationMovement
+static bool(__thiscall* previousUpdate)(void*);
 static const auto ZoomPlayer = (bool(__thiscall*)(RaceSexMenu*, float, bool))0x007B1B60;
 static const auto RotatePlayer = (bool(__thiscall*)(RaceSexMenu*, float, bool))0x007B1970;
 static const auto SetFrustum = (void(__thiscall*)(Camera*, const Frustum*))0x00A6FAF0;
@@ -393,6 +394,32 @@ static void HookAnimation() {
     if (*call == 0xE8) Write(call + 1, (DWORD)&OnAnimate - (DWORD)(call + 5));
     animate = GetPrivateProfileIntA("General", "bAnimate", 1, ".\\Data\\Config\\RaceMenu.ini") != 0;  // written by MCM
     framesToSettle = kFramesToSettle;
+}
+
+// lStewieAl's Tweaks pans the camera here with the right mouse button (or Y), so the character goes the other way than the mouse.
+// Reverses that, so the character follows the mouse. Without the Tweaks nothing moves here.
+static bool __fastcall OnUpdate(void* rendered) {
+    RaceSexMenu* menu = theMenu;
+    if (!menu) return previousUpdate(rendered);
+    const float x = menu->start[0], z = menu->start[2];
+    const bool result = previousUpdate(rendered);
+    const float moveX = menu->start[0] - x, moveZ = menu->start[2] - z;
+    if (moveX || moveZ) {
+        for (float* end : {menu->start, menu->end}) {
+            end[0] -= 2 * moveX;
+            end[2] -= 2 * moveZ;
+        }
+        ZoomPlayer(menu, 0, true);
+    }
+    return result;
+}
+
+static void HookPanning() {
+    BYTE* call = (BYTE*)0x007FE4EA;  // the first call of FORenderedMenuRaceSex::OnIdle
+    const DWORD target = (DWORD)(call + 5) + *(DWORD*)(call + 1);
+    if (*call != 0xE8 || target == (DWORD)&OnUpdate) return;
+    *(DWORD*)&previousUpdate = target;
+    Write(call + 1, (DWORD)&OnUpdate - (DWORD)(call + 5));
 }
 
 // What the reset controls go back to: the character when the menu opened, or after the last new sex, race or preset.
@@ -586,6 +613,7 @@ static void __fastcall OnCreateLists(RaceSexMenu* menu, void*, int context) {
     FitScreen();
     LimitZoom();
     HookAnimation();
+    HookPanning();
     CreateLists(menu, context);
     start.valid = history.ready = history.merge = false;
     history.count = 0;
