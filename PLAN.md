@@ -20,6 +20,7 @@ Replace the Reflectron screen with a full-screen menu in the vanilla Skyrim layo
 | Presets | Character Preset Menu must keep working |
 | Controller | Basic: every option reachable and usable |
 | Setup | TTW + Vanilla UI Plus (VUI+). Personal use first, public release maybe later |
+| lStewieAl's Tweaks | Works with it, does not need it. Its race menu settings stay as the modlist sets them, so the character stands still (`bNoAnims = 1`) |
 | Testing | The user tests in the MO2 profile "Debug Mode", then in "Begin Again - Plus" |
 
 Not in v1: mirrors, hidden face sliders, body sliders, tattoos, makeup, sculpting, thumbnails.
