@@ -440,7 +440,12 @@ static void LimitZoom() {
 static void __fastcall OnAnimate(void* player, void*, void* animation, float time) {
     if (framesToSettle) framesToSettle--;
     else if (!animate) return;
+    // The character stands in a scene of its own, but foot placement still lowers it to fit the ground in the world, such as a slope.
+    bool& footPlacement = *(bool*)0x01267C34;  // bFootIK:RagdollAnim
+    const bool saved = footPlacement;
+    footPlacement = false;
     Animate(player, animation, time);
+    footPlacement = saved;
 }
 
 // RaceSexMenu::UpdatePlayerBody, which builds a new body for a new sex, race, preset or face, -> NiUpdatePlayer3D.
