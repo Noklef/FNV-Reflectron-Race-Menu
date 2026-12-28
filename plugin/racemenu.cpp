@@ -38,12 +38,26 @@ static const float kFaceZoom = 0.125f, kBodyZoom = 1;         // one wheel step 
 static const float kLens = 0.5f;                              // half the picture width at distance 1
 static const float kShift = (830 - 640) / 640.0f;             // x 380..1280 is free, so the character stands at x 830
 
-// Places the world camera, which looks north, so that it shows the character like the studio camera does. The studio camera is at 0 and has
-// the character at "studio". In the world the character is at "place". lens = half the picture width at distance 1.
-static void PlaceCamera(const float studio[3], const float place[3], float lens, float (&camera)[3]) {
-    camera[0] = place[0] - studio[0] - kShift * kLens * studio[1];  // the world camera has no shifted picture, so it stands to the left
-    camera[1] = place[1] - studio[1] * kLens / lens;
-    camera[2] = place[2] - studio[2];
+// Places the world camera so that it shows the character like the studio camera does. The studio camera is at 0, looks north and has the
+// character at "studio". In the world the character is at "place" and the studio is turned by "turn". lens = half the picture width at distance 1.
+static void PlaceCamera(const float studio[3], const float turn[3][3], const float place[3], float lens, float (&camera)[3]) {
+    // The world camera has no shifted picture, so it stands to the left.
+    const float offset[3] = {-studio[0] - kShift * kLens * studio[1], -studio[1] * kLens / lens, -studio[2]};
+    for (int i = 0; i < 3; i++) camera[i] = place[i] + turn[i][0] * offset[0] + turn[i][1] * offset[1] + turn[i][2] * offset[2];
+}
+
+static void Multiply(const float a[3][3], const float b[3][3], float (&result)[3][3]) {
+    for (int i = 0; i < 3; i++)
+        for (int j = 0; j < 3; j++) result[i][j] = a[i][0] * b[0][j] + a[i][1] * b[1][j] + a[i][2] * b[2][j];
+}
+
+// The opposite of a turn around the vertical axis. The turn can also contain the width of the body. Returns false if there is no turn to read.
+static bool TurnBack(const float turn[3][3], float (&back)[3][3]) {
+    const float size = sqrtf(turn[0][0] * turn[0][0] + turn[1][0] * turn[1][0]);
+    if (size == 0) return false;
+    const float result[3][3] = {{turn[0][0] / size, turn[1][0] / size, 0}, {turn[0][1] / size, turn[1][1] / size, 0}, {0, 0, 1}};
+    memcpy(back, result, sizeof back);
+    return true;
 }
 
 // Finds the one place in the code that loads a float constant, by address or as part of the instruction. Returns 0 unless there is exactly one.
@@ -171,10 +185,18 @@ int main() {
     }
     const float studio[3] = {0, 300, -60}, place[3] = {1000, 2000, 500};
     float camera[3];
-    PlaceCamera(studio, place, 1.09f, camera);
+    static const float north[3][3] = {{1, 0, 0}, {0, 1, 0}, {0, 0, 1}}, west[3][3] = {{0, -1, 0}, {1, 0, 0}, {0, 0, 1}};
+    PlaceCamera(studio, north, place, 1.09f, camera);
     const float distance = place[1] - camera[1];
     Check(fabsf((place[0] - camera[0]) / (distance * 1.09f) - kShift) < 1e-4f && camera[2] == 560, "world camera shows the character right of the panel");
     Check(fabsf(distance * 1.09f - studio[1] * kLens) < 1e-2f, "world camera shows the same width as the studio");
+    float turned[3], back[3][3], none[3][3];
+    PlaceCamera(studio, west, place, 1.09f, turned);
+    Check(fabsf(turned[0] - place[0] - distance) < 1e-2f && fabsf(turned[1] - place[1] - (camera[0] - place[0])) < 1e-2f, "camera goes around the character");
+    const float wide[3][3] = {{0, -2, 0}, {2, 0, 0}, {0, 0, 1.5f}};  // west, for a body of twice the width
+    Check(TurnBack(wide, back), "turn found");
+    Multiply(west, back, none);
+    Check(!memcmp(none, north, sizeof none), "turn and back is no turn");
     static float constant = 0.161f;
     BYTE load[24];
     memset(load, 0x90, sizeof load);
@@ -240,7 +262,7 @@ int main() {
 struct Object { BYTE pad00[0x34]; float rotate[3][3], translate[3], scale; };  // NiAVObject, relative to its parent
 struct Frustum { float left, right, top, bottom, nearPlane, farPlane; bool ortho; };
 struct Camera { BYTE pad00[0x68]; float rotate[3][3], translate[3]; BYTE pad98[0xDC - 0x98]; Frustum frustum; };  // rotate and translate are in the world
-struct RenderedMenu { BYTE pad00[0x100]; Object* scene; Camera* camera; Object* lights; void** worldParent; float worldPlace[3]; };  // the last two: where the character was
+struct RenderedMenu { BYTE pad00[0x100]; Object* scene; Camera* camera; Object* lights; void** worldParent; float worldPlace[3], worldRotate[3][3]; };  // the last three: where the character was
 struct Setting { void* vtable; float value; const char* name; };
 struct FormList { void* form; FormList* next; };
 struct RaceSexMenu {
@@ -451,10 +473,8 @@ static void UpdateView(RaceSexMenu* menu, int list) {
     }
 
     // The lights hang on the scene that turns with the character. Turn them back, so they stay fixed to the camera.
-    const auto& turn = menu->scene->rotate;
-    const float size = sqrtf(turn[0][0] * turn[0][0] + turn[1][0] * turn[1][0]);
-    if (size == 0) return;
-    const float back[3][3] = {{turn[0][0] / size, turn[1][0] / size, 0}, {turn[0][1] / size, turn[1][1] / size, 0}, {0, 0, 1}};
+    float back[3][3];
+    if (!TurnBack(menu->scene->rotate, back)) return;
     if (!memcmp(rendered->lights->rotate, back, sizeof back)) return;
     memcpy(rendered->lights->rotate, back, sizeof back);
     Update(rendered->lights);
@@ -468,23 +488,30 @@ static bool inWorld;       // the world picture is ready
 static bool drawing;       // the world picture is being drawn
 static DWORD idleThread;  // the thread that updated the menu in this frame. It is a worker thread while the game is not paused
 
-// Spike: puts the character in the world and draws the world as seen by a camera in front of it.
-// shortcut: the camera always looks north and goes through walls, handle both if the in-world view is kept.
+// Spike: puts the character in the world and draws the world as seen by a camera in front of it. In the menu the character turns in front of a
+// fixed camera. Here the whole studio turns the other way, so the character keeps its direction and the camera goes around it.
+// shortcut: the camera goes through walls and the ground, handle that if the in-world view is kept.
 static void DrawWorld(RaceSexMenu* menu) {
     inWorld = false;
     RenderedMenu* rendered = GetRenderedMenu(GetInterface());
     BYTE* graph = *(BYTE**)0x011DEB7C;  // the scene graph of the world
     Camera* camera = graph ? *(Camera**)(graph + 0xAC) : 0;
     if (!camera || !menu->scene || !rendered || rendered->scene != menu->scene || !rendered->worldParent) return;
+    float back[3][3], turn[3][3], rotate[3][3];
+    if (!TurnBack(menu->scene->rotate, back)) return;
+    Multiply(rendered->worldRotate, back, turn);
     const bool moved = Parent(menu->scene) != rendered->worldParent;
     if (moved) Attach(rendered->worldParent, menu->scene);
     void* player = *(void**)0x011DEA3C;
-    float studio[3], cameraRotate[3][3], cameraPlace[3];
-    memcpy(studio, menu->scene->translate, sizeof studio);  // zoom and panning keep working with this one
+    float studio[3], studioRotate[3][3], cameraRotate[3][3], cameraPlace[3];
+    memcpy(studio, menu->scene->translate, sizeof studio);  // zoom, panning and turning keep working with these two
+    memcpy(studioRotate, menu->scene->rotate, sizeof studioRotate);
     memcpy(cameraRotate, camera->rotate, sizeof cameraRotate);
     memcpy(cameraPlace, camera->translate, sizeof cameraPlace);
 
     memcpy(menu->scene->translate, rendered->worldPlace, sizeof studio);
+    Multiply(turn, studioRotate, rotate);
+    memcpy(menu->scene->rotate, rotate, sizeof rotate);
     Update(menu->scene);
     if (moved) {
         const float *wanted = rendered->worldPlace, *place = ((Camera*)menu->scene)->translate;  // every scene object has its world place there
@@ -494,8 +521,9 @@ static void DrawWorld(RaceSexMenu* menu) {
     }
     QueueLighting(GetSceneNode(0), GetPlayer3D(player, false), false);  // the menu keeps giving the character the lights of the studio
     static const float north[3][3] = {{0, 0, 1}, {1, 0, 0}, {0, 1, 0}};  // columns: forward, up, right
-    memcpy(camera->rotate, north, sizeof north);
-    PlaceCamera(studio, rendered->worldPlace, camera->frustum.right, camera->translate);
+    Multiply(turn, north, rotate);
+    memcpy(camera->rotate, rotate, sizeof rotate);
+    PlaceCamera(studio, turn, rendered->worldPlace, camera->frustum.right, camera->translate);
     UpdateCameraMatrix(camera);
     Object* arms = GetPlayer3D(player, true);
     const bool hidden = !arms || IsHidden(arms);
@@ -510,6 +538,7 @@ static void DrawWorld(RaceSexMenu* menu) {
     memcpy(camera->translate, cameraPlace, sizeof cameraPlace);
     UpdateCameraMatrix(camera);
     memcpy(menu->scene->translate, studio, sizeof studio);
+    memcpy(menu->scene->rotate, studioRotate, sizeof studioRotate);
     inWorld = true;
 }
 
