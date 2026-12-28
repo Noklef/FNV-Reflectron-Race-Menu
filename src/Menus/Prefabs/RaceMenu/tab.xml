@@ -1,0 +1,41 @@
+<!-- One tab of the category bar in race_sex_menu.xml. The tab sets name, id, user0 (option list), string, x and visible. -->
+<locus> &true; </locus>
+<target> &true; </target>
+<filename> solid.dds </filename>
+<texatlas> Interface\InterfaceShared.tai </texatlas>
+<depth> 2 </depth>
+<y> -60 </y>
+<height> 40 </height>
+<width>
+	<copy src="child(RSM_tab_text)" trait="width"/>
+	<add> 32 </add>
+</width>
+<brightness> 64 </brightness>
+<alpha>
+	<copy src="me()" trait="_active"/>
+	<mult> 2 </mult>
+	<add src="me()" trait="mouseover"/>
+	<mult> 127 </mult>
+	<min> 255 </min>
+</alpha>
+<clicksound> UIPipBoyMode </clicksound>
+<mouseoversound> UIMenuFocus </mouseoversound>
+
+<_active>
+	<copy src="io()" trait="user0"/>
+	<eq src="me()" trait="user0"/>
+</_active>
+<!-- where the next tab starts: a hidden tab takes no space -->
+<_next>
+	<copy src="me()" trait="width"/>
+	<mult src="me()" trait="visible"/>
+	<add src="me()" trait="x"/>
+</_next>
+
+<text name="RSM_tab_text">
+	<depth> 1 </depth>
+	<font> 2 </font>
+	<string> <copy src="parent()" trait="string"/> </string>
+	<x> 16 </x>
+	<y> 9 </y>
+</text>
