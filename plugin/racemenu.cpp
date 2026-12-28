@@ -352,6 +352,9 @@ static const auto GetTextures = (void*(__cdecl*)())0x004A0EA0;  // BSTextureMana
 static const auto GetRenderer = (void*(__cdecl*)())0x0043C4B0;
 static const auto BorrowTexture = (BYTE*(__thiscall*)(void*, void*, int, int, int, int))0x00B6E110;
 static const auto ReturnTexture = (void(__thiscall*)(void*, BYTE*))0x00B6DA10;
+static const auto ResetVisibility = (void(__thiscall*)(void*, bool, bool))0x0045BC80;      // TES::ResetAllMultiBoundNodes
+static const auto UpdateOcclusion = (void(__thiscall*)(void**, Camera*))0x00B5AC90;       // of the scene node of the world
+static const auto UpdateVisibility = (void(__thiscall*)(void*, Camera*))0x0045B070;       // TES::UpdateMultiBoundVisibility
 static const auto GetScreenEffect = (BYTE*(__thiscall*)(void*, int))0x004EBBC0;
 static void(__thiscall* DrawTiles)(void*, void*, int, BYTE*);
 static void(__thiscall* Swap)(void*);
@@ -531,6 +534,11 @@ static void DrawWorld(RaceSexMenu* menu) {
     memcpy(camera->rotate, rotate, sizeof rotate);
     PlaceCamera(studio, turn, rendered->worldPlace, camera->frustum.right, camera->translate);
     UpdateCameraMatrix(camera);
+    // Main::OnIdle has hidden what the camera of the game does not see, such as the road behind the player. It does this again in the next frame.
+    void* world = *(void**)0x011DEA10;
+    ResetVisibility(world, true, true);
+    UpdateOcclusion(GetSceneNode(0), camera);
+    UpdateVisibility(world, camera);
     Object* arms = GetPlayer3D(player, true);
     const bool hidden = !arms || IsHidden(arms);
     if (!hidden) SetHidden(arms, true);
