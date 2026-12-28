@@ -1,6 +1,6 @@
 # Race menu for FNV / TTW: plan
 
-Status (2026-12-28): phases 0 and 1 are done, tested in game at 2560x1440 (Begin Again - Plus). Phase 2 is in test: framing, lights and background work in game.
+Status (2026-12-28): phases 0, 1 and 2 are done, tested in game at 2560x1440 (Begin Again - Plus). Next: phase 3, extra controls.
 
 ## Goal
 
@@ -86,7 +86,7 @@ How it works:
 
 Done when a full character can be created, saved and reloaded.
 
-### 2. Character view
+### 2. Character view (done)
 
 - Framing per category, a wider zoom range, dark background, lighting.
 
@@ -106,6 +106,7 @@ Done when face and full body are both framed well for both sexes and for short a
 ### 4. Compatibility
 
 - Every entry point above
+- Framing of short and tall races, and of the barber and surgeon screens (no result from phase 2)
 - Character Preset Menu, Real Time Menus, New Vegas Reloaded, controller plugin
 - Full "Begin Again - Plus" profile
 
