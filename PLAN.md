@@ -1,6 +1,6 @@
 # Race menu for FNV / TTW: plan
 
-Status (2026-12-28): phase 0 passed in game at 2560x1440 (Begin Again - Plus). Phase 1 is in test: the menu, tabs, panel and sliders show correctly in game. Not confirmed yet: presets, save and reload, barber, surgeon. Next: finish that test, then phase 2.
+Status (2026-12-28): phases 0 and 1 are done, tested in game at 2560x1440 (Begin Again - Plus). Next: phase 2, character view.
 
 ## Goal
 
@@ -57,7 +57,7 @@ Do not use `bUseRenderedTerminals=0` as a shortcut. It also skips the code that 
 
 ## Phases
 
-### 0. Full-screen test (decides the approach)
+### 0. Full-screen test (done)
 
 Replace `Terminals\NV_reflectron_UI.NIF` with a flat full-screen `Screen` quad, and use a minimal `race_sex_menu.xml`.
 
@@ -69,7 +69,7 @@ Done when, in game at 2560x1440:
 
 If this fails, the plugin must draw the menu itself. Stop and re-plan before doing that.
 
-### 1. Layout
+### 1. Layout (done)
 
 - Final XML: category bar, option list, sliders with values, key hints. It uses VUI+ fonts and settings.
 - xNVSE plugin: category bar input, shorter category sets for contexts 2 and 3.
