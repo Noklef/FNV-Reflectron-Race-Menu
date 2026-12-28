@@ -1,5 +1,6 @@
 // xNVSE plugin for the full-screen race menu. Game addresses: FalloutNV.exe 1.4.0.525, from fnv_decomp.
 #include <windows.h>
+#include <initializer_list>
 #include <math.h>
 #include <stdio.h>
 #include <string.h>
@@ -149,6 +150,14 @@ static void Log(const char* text) {
     fclose(f);
 }
 
+static void Write(void* address, DWORD value) {
+    DWORD old;
+    VirtualProtect(address, 4, PAGE_EXECUTE_READWRITE, &old);
+    *(DWORD*)address = value;
+    VirtualProtect(address, 4, old, &old);
+    FlushInstructionCache(GetCurrentProcess(), address, 4);
+}
+
 // Makes the Screen quad fill the view, for the current FOV and for all contexts.
 static void FitScreen() {
     Setting* const fov = (Setting*)0x01203150, * const terminalFov = (Setting*)0x011DB5EC;
@@ -171,15 +180,17 @@ static void FitScreen() {
 static float background[3] = {0.045f, 0.052f, 0.048f};  // the studio behind the character
 static bool cameraReady;
 static int view;  // 1 = body, 0 = face
+static float placedHeight;  // the height for which the character was placed last, or -1
 
 static float ViewZoom() { return view ? kBodyZoom : kFaceZoom; }
 
-// Sets where the character stands, for its height. Returns false if nothing changed.
+// Sets where the character stands. Returns false if its height did not change, because lStewieAl's Tweaks pans the view with the same values.
 static bool PlaceCharacter(RaceSexMenu* menu) {
     const float height = GetActorHeight(*(void**)0x011DEA3C);  // the player
+    if (height == placedHeight) return false;
+    placedHeight = height;
     const float scale = height > 0 ? height / kBodyHeight : 1;
     const float start[3] = {0, kNear.halfWidth * scale / kLens, -kNear.centre}, end[3] = {0, kFar.halfWidth * scale / kLens, -kFar.centre};
-    if (!memcmp(menu->start, start, sizeof start) && !memcmp(menu->end, end, sizeof end)) return false;
     memcpy(menu->start, start, sizeof start);
     memcpy(menu->end, end, sizeof end);
     return true;
@@ -207,8 +218,6 @@ static void UpdateView(RaceSexMenu* menu, int list) {
         Update(rendered->camera);
         RotatePlayer(menu, -0.5235988f, true);  // the game starts with the character turned by 30 degrees
     }
-    if (PlaceCharacter(menu)) ZoomPlayer(menu, 0, true);
-
     static bool moving;
     static DWORD last;
     const DWORD now = GetTickCount(), elapsed = now - last;
@@ -217,7 +226,9 @@ static void UpdateView(RaceSexMenu* menu, int list) {
         view = list <= 1;
         menu->zoomTarget = ViewZoom();
         moving = true;
+        placedHeight = -1;  // also ends panning
     }
+    if (PlaceCharacter(menu)) ZoomPlayer(menu, 0, true);
     // With a mouse the game moves the character to zoomTarget. With a controller it does not use zoomTarget.
     if (HasController()) {
         const float left = menu->zoomTarget - menu->zoom, step = min(elapsed, 100) * 0.002f;
@@ -236,11 +247,20 @@ static void UpdateView(RaceSexMenu* menu, int list) {
     Update(rendered->lights);
 }
 
+// lStewieAl's Tweaks (bImprovedRaceMenu) raises the zoom limit from 1, for the original view. It writes "push [its limit]" in two places.
+static void LimitZoom() {
+    static const float limit = kBodyZoom;
+    for (DWORD code : {0x007AE90C, 0x007B1B8B})  // DoIdle, ZoomPlayer
+        if (*(WORD*)code == 0x35FF && *(const float**)(code + 2) != &limit) Write((void*)(code + 2), (DWORD)&limit);
+}
+
 static void __fastcall OnCreateLists(RaceSexMenu* menu, void*, int context) {
     FitScreen();
+    LimitZoom();
     CreateLists(menu, context);
     cameraReady = false;
     view = context < 2;  // the barber and surgeon start with a face list
+    placedHeight = -1;
     PlaceCharacter(menu);
     menu->zoom = menu->zoomTarget = ViewZoom();
     SetFloat(menu->root, kUser7, (float)context, true);
@@ -301,14 +321,6 @@ static void __fastcall OnIdle(RaceSexMenu* menu, void*) {
 // The mouse half of the screen split in the original ISTV shader: while the race menu (0x40C) is open, FORenderedMenu::Pick
 // maps the cursor into the enlarged panel (u * 0.63 + 0.37, v * 0.65 + 0.34). Our shader has no split, so Pick must not do it.
 static bool __cdecl RaceMenuNotVisible(int, unsigned) { return false; }
-
-static void Write(void* address, DWORD value) {
-    DWORD old;
-    VirtualProtect(address, 4, PAGE_EXECUTE_READWRITE, &old);
-    *(DWORD*)address = value;
-    VirtualProtect(address, 4, old, &old);
-    FlushInstructionCache(GetCurrentProcess(), address, 4);
-}
 
 // Puts the hook in a vtable slot and returns what was there, so hooks of other plugins still run.
 static void* HookSlot(int slot, void* hook) {
