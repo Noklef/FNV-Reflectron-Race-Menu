@@ -580,6 +580,19 @@ static IDirect3DSurface9* GetSurface(BYTE* rendered) {  // of a BSRenderedTextur
 // Main::RenderMenuBackground -> InterfaceManager::GetCurrentImagespaceMod. The game blurs the world behind its own menus (PopupBackgroundFX).
 static void* __fastcall OnGetPauseEffect(void* interfaceManager) { return drawing ? 0 : GetPauseEffect(interfaceManager); }
 
+// At each opening, because Real Time Menus puts its own call here after our plugin has loaded.
+static void HookPauseEffect() {
+    BYTE* call = (BYTE*)0x0087212D;
+    const DWORD target = (DWORD)(call + 5) + *(DWORD*)(call + 1);
+    if (*call != 0xE8) return Log("the world stays blurred: the game code is not as expected");
+    if (target == (DWORD)&OnGetPauseEffect) return;
+    *(DWORD*)&GetPauseEffect = target;
+    Write(call + 1, (DWORD)&OnGetPauseEffect - (DWORD)(call + 5));
+    char text[64];
+    sprintf_s(text, "background effect: was chosen by %08X", target);  // 00718AB0 = the game
+    Log(text);
+}
+
 // Main::OnIdle -> Main::Swap, on the main thread. The wait menu of the game also draws its world picture at this point.
 static void __fastcall OnSwap(void* main) {
     if (idleThread == GetCurrentThreadId() && theMenu) DrawWorld(theMenu);
@@ -920,6 +933,7 @@ static void __fastcall OnCreateLists(RaceSexMenu* menu, void*, int context) {
     LimitZoom();
     HookAnimation();
     HookPanning();
+    HookPauseEffect();
     guiScale = min(max(ReadSetting("iGuiScale", 80), 60), 100) / 100.0f;
     SetFloat(menu->root, kUser9, guiScale, true);  // the layout uses it to fill the screen
     ScaleMenu(menu);
@@ -1078,11 +1092,6 @@ extern "C" __declspec(dllexport) bool NVSEPlugin_Load(const NVSEInterface*) {
         Write(swapCall + 1, (DWORD)&OnSwap - (DWORD)(swapCall + 5));
         Write(tilesCall + 1, (DWORD)&OnDrawTiles - (DWORD)(tilesCall + 5));
         Write(closeSlot, (DWORD)&OnCloseRendered);
-        BYTE* effectCall = FindCall((BYTE*)0x00871DC0, 0x5B0, 0x00718AB0);
-        if (effectCall) {
-            *(DWORD*)&GetPauseEffect = 0x00718AB0;
-            Write(effectCall + 1, (DWORD)&OnGetPauseEffect - (DWORD)(effectCall + 5));
-        } else Log("the world stays blurred: the game code is not as expected");
     } else Log("studio instead of the world: the game code is not as expected");
     *(void**)&DoClick = HookSlot(kDoClick, &OnClick);
     *(void**)&DoStillDown = HookSlot(kDoStillDown, &OnDrag);
