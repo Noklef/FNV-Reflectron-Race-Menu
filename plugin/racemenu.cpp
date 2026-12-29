@@ -413,6 +413,12 @@ static const auto GetPlayer3D = (Object*(__thiscall*)(void*, bool))0x00950BB0;  
 static const auto IsHidden = (bool(__thiscall*)(Object*))0x00456610;
 static const auto SetHidden = (void(__thiscall*)(Object*, bool))0x00450F90;
 static const auto QueueLighting = (void(__thiscall*)(void*, Object*, bool))0x00B5D9F0;
+static const auto GetAnimation = (BYTE*(__thiscall*)(void*, bool))0x00950A60;  // of the player, true = first person
+static const auto GetGroup = (WORD(__thiscall*)(void*, int))0x004301B0;        // the animation group that plays in a section
+static const auto PlayGroup = (void*(__thiscall*)(void*, WORD, int, int, int))0x00494740;
+static const auto LoadIdle = (void(__thiscall*)(void*, void*, void*, int))0x00498030;  // Animation::SpecialIdleReplace. The game seats actors with it
+static const auto AddLoadedIdle = (bool(__thiscall*)(void*))0x00498170;
+static const auto LookupForm = (void*(__cdecl*)(DWORD))0x004839C0;
 static const auto ProcessLighting = (void(__thiscall*)(void*))0x00B5FD60;  // ShadowSceneNode::ProcessQueuedLights
 static const auto UpdateCameraMatrix = (void(__thiscall*)(Camera*))0x00A70BA0;
 static const auto GetTextures = (void*(__cdecl*)())0x004A0EA0;  // BSTextureManager
@@ -479,6 +485,17 @@ static bool cameraMode;
 static FreeView freeView;
 static int framesToSettle;  // without animation, a new body still gets some frames to take its pose
 
+// At Doc Mitchell's the player sits on the bed, but the game only animates the first-person camera for that. The body stands next to the bed.
+static const float kBedside[3] = {2257.04f, 2318.22f, 7360};  // VCG01PlayerStartMarkerREF
+static const float kSeat[3] = {28, 28, 0};                    // from there to the edge of the bed, in world directions
+static const float kSitDrop = 29.5f;                          // how much lower the head is than that of a standing character
+static bool sitting;
+static void* seated;  // the animation that got the sitting pose
+
+static bool IsAtBed(const float place[3]) {
+    return fabsf(place[0] - kBedside[0]) < 1 && fabsf(place[1] - kBedside[1]) < 1 && fabsf(place[2] - kBedside[2]) < 1;
+}
+
 static float ViewZoom() { return view ? kBodyZoom : kFaceZoom; }
 
 // Sets where the character stands. Returns false if its height did not change, because lStewieAl's Tweaks pans the view with the same values.
@@ -514,6 +531,8 @@ static void UpdateView(RaceSexMenu* menu, int list) {
     if (!menu->scene || !rendered || rendered->scene != menu->scene || !rendered->camera || !rendered->lights) return;  // not open yet
     if (!cameraReady) {
         cameraReady = true;
+        sitting = IsAtBed(rendered->worldPlace);
+        seated = 0;
         // The original view is square, but the picture is 4:3, so the character looks too wide. The shift moves the character to
         // the right of the panel and still shows it from the front.
         Frustum frustum = rendered->camera->frustum;
@@ -575,20 +594,21 @@ static void DrawWorld(RaceSexMenu* menu) {
     const bool moved = Parent(menu->scene) != rendered->worldParent;
     if (moved) Attach(rendered->worldParent, menu->scene);
     void* player = *(void**)0x011DEA3C;
-    float studio[3], studioRotate[3][3], cameraRotate[3][3], cameraPlace[3];
+    float studio[3], studioRotate[3][3], cameraRotate[3][3], cameraPlace[3], place[3];
+    for (int i = 0; i < 3; i++) place[i] = rendered->worldPlace[i] + (sitting ? kSeat[i] : 0);
     memcpy(studio, menu->scene->translate, sizeof studio);  // zoom, panning and turning keep working with these two
     memcpy(studioRotate, menu->scene->rotate, sizeof studioRotate);
     memcpy(cameraRotate, camera->rotate, sizeof cameraRotate);
     memcpy(cameraPlace, camera->translate, sizeof cameraPlace);
 
-    memcpy(menu->scene->translate, rendered->worldPlace, sizeof studio);
+    memcpy(menu->scene->translate, place, sizeof studio);
     Multiply(turn, studioRotate, rotate);
     memcpy(menu->scene->rotate, rotate, sizeof rotate);
     Update(menu->scene);
     if (moved) {
-        const float *wanted = rendered->worldPlace, *place = ((Camera*)menu->scene)->translate;  // every scene object has its world place there
+        const float* result = ((Camera*)menu->scene)->translate;  // every scene object has its world place there
         char text[128];
-        sprintf_s(text, "in world: character at %g %g %g, wanted %g %g %g, lens %g", place[0], place[1], place[2], wanted[0], wanted[1], wanted[2], camera->frustum.right);
+        sprintf_s(text, "in world: character at %g %g %g, wanted %g %g %g, lens %g", result[0], result[1], result[2], place[0], place[1], place[2], camera->frustum.right);
         Log(text);
     }
     // A zoom or a new face gives the character the lights of the studio, which do not reach it here. Without the second call it is black for a frame.
@@ -598,9 +618,12 @@ static void DrawWorld(RaceSexMenu* menu) {
     if (cameraMode) {
         float look[3][3];
         freeView.Limit(lens);
-        freeView.Place(turn, rendered->worldPlace, lens, look, camera->translate);
+        freeView.Place(turn, place, lens, look, camera->translate);
         memcpy(turn, look, sizeof turn);
-    } else PlaceCamera(studio, turn, rendered->worldPlace, lens, camera->translate);
+    } else {
+        if (sitting) place[2] -= kSitDrop;
+        PlaceCamera(studio, turn, place, lens, camera->translate);
+    }
     static const float north[3][3] = {{0, 0, 1}, {1, 0, 0}, {0, 1, 0}};  // columns: forward, up, right
     Multiply(turn, north, rotate);
     memcpy(camera->rotate, rotate, sizeof rotate);
@@ -696,6 +719,8 @@ static void __fastcall OnCloseRendered(RenderedMenu* rendered) {
     inWorld = false;
     idleThread = 0;
     if (rendered->scene && Parent(rendered->scene) != GetSceneNode(3)) Attach(GetSceneNode(3), rendered->scene);
+    if (sitting) PlayGroup(GetAnimation(*(void**)0x011DEA3C, false), 0, 1, -1, -1);  // stands again
+    sitting = false;
     CloseRendered(rendered);
     Log("closed");
 }
@@ -707,9 +732,24 @@ static void LimitZoom() {
         if (*(WORD*)code == 0x35FF && *(const float**)(code + 2) != &limit) Write((void*)(code + 2), (DWORD)&limit);
 }
 
+// Lets the character sit instead of stand. The game loads the pose in the background, so this runs in each frame.
+static void Sit(void* player, BYTE* animation) {
+    if (seated != animation) {  // a new body has a new animation
+        void* idle = LookupForm(0x3BCB);  // ChairDynamicIdle
+        if (!idle) return;
+        seated = animation;
+        LoadIdle(animation, idle, player, 0);
+    }
+    if (*(void**)(animation + 0x128) && !AddLoadedIdle(animation)) return;  // still loading
+    if ((BYTE)GetGroup(animation, 0) == 1) return;                          // DynamicIdle
+    PlayGroup(animation, 1, 1, -1, -1);
+    framesToSettle = kFramesToSettle * 6;  // the game blends from standing to sitting
+}
+
 // FORenderedMenuRaceSex::OnIdle -> Actor::UpdateAnimationMovement.
-static void __fastcall OnAnimate(void* player, void*, void* animation, float time) {
+static void __fastcall OnAnimate(void* player, void*, BYTE* animation, float time) {
     if (IsMenuVisible(0x3F5, 0)) return;  // the pause menu on top. The character keeps the pose
+    if (sitting) Sit(player, animation);
     if (framesToSettle) framesToSettle--;
     else if (!animate) return;
     // The character stands in a scene of its own, but foot placement still lowers it to fit the ground in the world, such as a slope.
@@ -723,6 +763,7 @@ static void __fastcall OnAnimate(void* player, void*, void* animation, float tim
 // RaceSexMenu::UpdatePlayerBody, which builds a new body for a new sex, race, preset or face, -> NiUpdatePlayer3D.
 static void __fastcall OnNewBody(RaceSexMenu* menu) {
     framesToSettle = kFramesToSettle;
+    seated = 0;
     UpdatePlayer3D(menu);
 }
 
@@ -751,7 +792,7 @@ static void SetCameraMode(RaceSexMenu* menu, bool on) {
         before.zoomTarget = menu->zoomTarget;
         before.zoom = menu->zoom;
         const float *place = menu->scene->translate, width = place[1] * kLens;
-        freeView = {width, width, 0, -place[2], 0};  // without the panel, the character stands in the middle
+        freeView = {width, width, 0, -place[2] - (sitting ? kSitDrop : 0), 0};  // without the panel, the character stands in the middle
         return;
     }
     memcpy(menu->start, before.start, sizeof before.start);
