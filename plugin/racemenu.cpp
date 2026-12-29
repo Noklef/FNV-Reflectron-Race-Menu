@@ -444,6 +444,7 @@ static const auto LoadIdle = (void(__thiscall*)(void*, void*, void*, int))0x0049
 static const auto AddLoadedIdle = (bool(__thiscall*)(void*))0x00498170;
 static const auto GetStage = (bool(__cdecl*)(void*, void* quest, void*, double*))0x0059E420;  // Script::GetStageConditionFunction
 static const auto HasFreeSeat = (bool(__thiscall*)(void*, bool))0x00568260;  // TESObjectREFR::HasFreeMarker, true = also seats that someone is on the way to
+static const auto GetActorNode = (void**(__thiscall*)(void*))0x0054A050;  // of a cell. Unlike the nodes of its rooms, the game always draws it
 static const auto LookupForm = (void*(__cdecl*)(DWORD))0x004839C0;
 static const auto ProcessLighting = (void(__thiscall*)(void*))0x00B5FD60;  // ShadowSceneNode::ProcessQueuedLights
 static const auto CreateLight = (Light*(__cdecl*)())0x00A7D6E0;                 // NiPointLight::CreateObject
@@ -635,6 +636,7 @@ static void*& Parent(Object* object) { return *(void**)((BYTE*)object + 0x18); }
 static void Attach(void** parent, Object* child) { (*(void(__thiscall***)(void*, Object*, bool))parent)[0x37](parent, child, true); }
 
 static bool inWorld;       // the world picture is ready
+static bool bodyTaken;     // already in the log for this opening
 static bool drawing;       // the world picture is being drawn
 static DWORD idleThread;  // the thread that updated the menu in this frame. It is a worker thread while the game is not paused
 
@@ -683,9 +685,20 @@ static void DrawWorld(RaceSexMenu* menu) {
         memcpy(facing, rendered->worldRotate, sizeof facing);
     }
     Multiply(facing, back, turn);
-    const bool moved = Parent(menu->scene) != rendered->worldParent;
-    if (moved) Attach(rendered->worldParent, menu->scene);
+    // Some interiors consist of rooms, and the game only draws those that the camera sees. So the character does not go where the player was.
     void* player = *(void**)0x011DEA3C;
+    void* cell = *(void**)((BYTE*)player + 0x40);
+    void** parent = cell ? GetActorNode(cell) : 0;
+    if (!parent) parent = rendered->worldParent;
+    const bool moved = Parent(menu->scene) != parent;
+    if (moved) Attach(parent, menu->scene);
+    // The game can also move the body itself into a room while the menu is open (TESObjectCELL::PerformQueuedChildAttaches).
+    Object* body = GetPlayer3D(player, false);
+    if (body && Parent(body) != menu->scene) {
+        if (!bodyTaken) Log("the game took the body out of the menu");
+        bodyTaken = true;
+        Attach((void**)menu->scene, body);
+    }
     float studio[3], studioRotate[3][3], cameraRotate[3][3], cameraPlace[3];
     memcpy(studio, menu->scene->translate, sizeof studio);  // zoom, panning and turning keep working with these two
     memcpy(studioRotate, menu->scene->rotate, sizeof studioRotate);
@@ -698,8 +711,9 @@ static void DrawWorld(RaceSexMenu* menu) {
     Update(menu->scene);
     if (moved) {
         const float* result = ((Camera*)menu->scene)->translate;  // every scene object has its world place there
-        char text[128];
-        sprintf_s(text, "in world: character at %g %g %g, wanted %g %g %g, lens %g", result[0], result[1], result[2], place[0], place[1], place[2], camera->frustum.right);
+        char text[192];
+        sprintf_s(text, "in world: character at %g %g %g, wanted %g %g %g, lens %g%s", result[0], result[1], result[2], place[0], place[1], place[2],
+            camera->frustum.right, parent == rendered->worldParent ? "" : ", the player was in a room");
         Log(text);
     }
     // A zoom or a new face gives the character the lights of the studio, which do not reach it here. Without the second call it is black for a frame.
@@ -1172,6 +1186,7 @@ static void __fastcall OnCreateLists(RaceSexMenu* menu, void*, int context) {
     AddMoreSliders(menu);
     cameraReady = cameraMode = false;
     chair = 0;
+    bodyTaken = false;
     view = context < 2;  // the barber and surgeon start with a face list
     placedHeight = -1;
     PlaceCharacter(menu);
