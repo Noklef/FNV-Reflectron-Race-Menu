@@ -683,14 +683,20 @@ static void DrawWorld(RaceSexMenu* menu) {
         memcpy(facing, rendered->worldRotate, sizeof facing);
     }
     Multiply(facing, back, turn);
-    // Some interiors consist of rooms, each with its own node. The character goes where the chair is, because the game draws that room.
+    const bool moved = Parent(menu->scene) != rendered->worldParent;
+    if (moved) Attach(rendered->worldParent, menu->scene);
     void* player = *(void**)0x011DEA3C;
-    BYTE* loaded = chair ? *(BYTE**)(chair + 0x64) : 0;
-    Object* seat = loaded ? *(Object**)(loaded + 0x14) : 0;
-    void** parent = seat ? (void**)Parent(seat) : 0;
-    if (!parent) parent = rendered->worldParent;
-    const bool moved = Parent(menu->scene) != parent;
-    if (moved) Attach(parent, menu->scene);
+    Object* body = GetPlayer3D(player, false);
+    if (!body) return;
+    // The game can write the place of the player in the world into the body (TESObjectREFR::Update3DPosition), also while it is in the menu.
+    static const float home[3] = {0, -5, 0}, upright[3][3] = {{1, 0, 0}, {0, 1, 0}, {0, 0, 1}};  // as FORenderedMenuRaceSex sets them
+    static bool logged;
+    if (!logged && memcmp(body->translate, home, sizeof home)) {
+        logged = true;
+        Log("the game moved the body in the menu, it goes back");
+    }
+    memcpy(body->translate, home, sizeof home);
+    memcpy(body->rotate, upright, sizeof upright);
     float studio[3], studioRotate[3][3], cameraRotate[3][3], cameraPlace[3];
     memcpy(studio, menu->scene->translate, sizeof studio);  // zoom, panning and turning keep working with these two
     memcpy(studioRotate, menu->scene->rotate, sizeof studioRotate);
@@ -702,15 +708,14 @@ static void DrawWorld(RaceSexMenu* menu) {
     memcpy(menu->scene->rotate, rotate, sizeof rotate);
     Update(menu->scene);
     if (moved) {
-        const float* result = ((Camera*)menu->scene)->translate;  // every scene object has its world place there
-        char text[192];
-        sprintf_s(text, "in world: character at %g %g %g, wanted %g %g %g, lens %g%s", result[0], result[1], result[2], place[0], place[1], place[2],
-            camera->frustum.right, parent == rendered->worldParent ? "" : ", in the room of the chair");
+        const float* result = ((Camera*)body)->translate;  // every scene object has its world place there
+        char text[128];
+        sprintf_s(text, "in world: character at %g %g %g, wanted %g %g %g, lens %g", result[0], result[1], result[2], place[0], place[1], place[2], camera->frustum.right);
         Log(text);
     }
     // A zoom or a new face gives the character the lights of the studio, which do not reach it here. Without the second call it is black for a frame.
     UpdateLamp(place, facing);
-    QueueLighting(GetSceneNode(0), GetPlayer3D(player, false), false);
+    QueueLighting(GetSceneNode(0), body, false);
     ProcessLighting(GetSceneNode(0));
     const Frustum gameFrustum = camera->frustum;
     const float lens = WorldLens(cameraMode ? freeView.halfWidth : studio[1] * kLens, gameFrustum.right), size = lens / gameFrustum.right;
