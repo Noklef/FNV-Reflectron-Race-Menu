@@ -51,6 +51,35 @@ static void Multiply(const float a[3][3], const float b[3][3], float (&result)[3
         for (int j = 0; j < 3; j++) result[i][j] = a[i][0] * b[0][j] + a[i][1] * b[1][j] + a[i][2] * b[2][j];
 }
 
+// The camera of camera mode. It looks at a point on the vertical axis of the body and goes around that point.
+struct FreeView {
+    float halfWidth, wantedWidth;  // half the picture width at the character, now and after the zoom
+    float side, height, pitch;     // the character is this far right of the centre, the point is this high, the camera looks down by this angle
+
+    void Zoom(float steps) { wantedWidth = min(max(wantedWidth * powf(0.85f, steps), kNear.halfWidth), 2 * kFar.halfWidth); }
+
+    // x and y are in menu units and the character follows them.
+    void Move(float x, float y) {
+        side += x * halfWidth / 640;
+        height += y * halfWidth / 640 / cosf(pitch);
+    }
+
+    // Keeps the character near the picture and the camera above the feet.
+    void Limit(float lens) {
+        side = min(max(side, -kFar.halfWidth), kFar.halfWidth);
+        height = min(max(height, 0), 1.2f * kBodyHeight);
+        const float lowest = asinf(min(max((10 - height) * lens / halfWidth, -1), 1));
+        pitch = min(max(pitch, max(lowest, -1.2f)), 1.2f);
+    }
+
+    void Place(const float turn[3][3], const float place[3], float lens, float (&look)[3][3], float (&camera)[3]) const {
+        const float c = cosf(pitch), s = sinf(pitch), tilt[3][3] = {{1, 0, 0}, {0, c, s}, {0, -s, c}};
+        Multiply(turn, tilt, look);
+        for (int i = 0; i < 3; i++) camera[i] = place[i] - look[i][0] * side - look[i][1] * halfWidth / lens;
+        camera[2] += height;
+    }
+};
+
 // The opposite of a turn around the vertical axis. The turn can also contain the width of the body. Returns false if there is no turn to read.
 static bool TurnBack(const float turn[3][3], float (&back)[3][3]) {
     const float size = sqrtf(turn[0][0] * turn[0][0] + turn[1][0] * turn[1][0]);
@@ -130,10 +159,9 @@ struct History {
 };
 
 // The line of key hints: only the keys that do something on this page. Lists from 20 up belong to Character Preset Menu.
-static void WriteHint(char (&text)[200], int list, bool controller, bool canPan, bool cameraMode) {
+static void WriteHint(char (&text)[200], int list, bool controller, bool cameraMode) {
     if (cameraMode) {
-        sprintf_s(text, controller ? "Start: back  |  Right stick: rotate and zoom%s" : "C: back  |  Drag: rotate%s  |  Wheel: zoom",
-                  !canPan ? "" : controller ? "  |  Y + right stick: move" : "  |  Right-drag: move");
+        strcpy_s(text, controller ? "Start: back  |  Right stick: rotate  |  Left stick: move  |  LT / RT: zoom" : "C: back  |  Drag: rotate  |  Right-drag: move  |  Wheel: zoom");
         return;
     }
     const bool ours = list < 20, sliders = list == 6 || (list >= 10 && ours);
@@ -202,6 +230,29 @@ int main() {
     Check(TurnBack(wide, back), "turn found");
     Multiply(west, back, none);
     Check(!memcmp(none, north, sizeof none), "turn and back is no turn");
+    FreeView free = {60, 60, 0, 100, 0};
+    float aim[3][3], level[3];
+    free.Place(west, place, 1.09f, aim, level);
+    Check(!memcmp(aim, west, sizeof aim) && fabsf(level[0] - place[0] - 60 / 1.09f) < 1e-2f && fabsf(level[1] - place[1]) < 1e-2f && level[2] == 600, "free camera, level");
+    free.pitch = 0.5f;
+    free.Place(west, place, 1.09f, aim, camera);
+    Check(camera[2] > level[2] && camera[0] < level[0] && aim[2][1] < 0, "free camera, from above it looks down");
+    const float to[3] = {place[0] - camera[0], place[1] - camera[1], place[2] + 100 - camera[2]};
+    Check(fabsf(to[0] * aim[0][1] + to[1] * aim[1][1] + to[2] * aim[2][1] - 60 / 1.09f) < 1e-2f, "free camera looks at the point");
+    // The point of the body in the picture centre must move down with the mouse by the same 64 units, seen along "up" of the camera.
+    free.Move(64, 64);
+    Check(fabsf(free.side - 6) < 1e-4f && fabsf((free.height - 100) * aim[2][2] - 6) < 1e-3f, "the character follows the mouse");
+    free.Place(west, place, 1.09f, aim, level);
+    Check(fabsf(camera[1] - level[1] - 6) < 1e-2f, "the camera goes left for a character on the right");
+    free.pitch = -1.2f;
+    free.height = 0;
+    free.Limit(1.09f);
+    free.Place(west, place, 1.09f, aim, camera);
+    Check(camera[2] > place[2] + 9.9f, "free camera stays above the feet");
+    free.Zoom(1);
+    Check(free.wantedWidth < 60, "wheel up goes nearer");
+    free.Zoom(100);
+    Check(free.wantedWidth == kNear.halfWidth, "nearest");
     static float constant = 0.161f;
     BYTE load[24];
     memset(load, 0x90, sizeof load);
@@ -253,17 +304,17 @@ int main() {
     MoveLastBelow(&list, 1);
     Check(order(0, 3, 1, 2), "a slider that is in place stays");
     char hint[200];
-    WriteHint(hint, 5, false, false, false);
+    WriteHint(hint, 5, false, false);
     Check(!strcmp(hint, "Shift + Left / Right: category  |  Enter: select  |  Z: undo  |  Drag: rotate  |  Wheel: zoom  |  C: camera"), "hint, hair");
-    WriteHint(hint, 14, false, true, false);
+    WriteHint(hint, 14, false, false);
     Check(!strcmp(hint, "Shift + Left / Right: category  |  R: reset  |  Z: undo  |  Drag: rotate  |  Wheel: zoom  |  C: camera"), "hint, nose");
-    WriteHint(hint, 14, true, true, false);
+    WriteHint(hint, 14, true, false);
     Check(!strcmp(hint, "LT / RT: category  |  X: reset  |  Back: undo  |  B: back  |  Right stick: rotate and zoom  |  Start: camera"), "hint, controller");
-    WriteHint(hint, 14, false, true, true);
+    WriteHint(hint, 14, false, true);
     Check(!strcmp(hint, "C: back  |  Drag: rotate  |  Right-drag: move  |  Wheel: zoom"), "hint, camera mode");
-    WriteHint(hint, 14, true, false, true);
-    Check(!strcmp(hint, "Start: back  |  Right stick: rotate and zoom"), "hint, camera mode, controller that cannot move");
-    WriteHint(hint, 0x60, false, false, false);
+    WriteHint(hint, 14, true, true);
+    Check(!strcmp(hint, "Start: back  |  Right stick: rotate  |  Left stick: move  |  LT / RT: zoom"), "hint, camera mode, controller");
+    WriteHint(hint, 0x60, false, false);
     Check(!strcmp(hint, "Enter: select  |  Drag: rotate  |  Wheel: zoom"), "hint, presets");
     puts("selftest ok");
 }
@@ -310,6 +361,11 @@ static const auto SetString = (void(__thiscall*)(Tile*, int, const char*, bool))
 static const auto GetChildByID = (Tile*(__thiscall*)(Tile*, int))0x00A03EB0;
 static const auto GetModel = (Object*(__thiscall*)(Tile*))0x0056C7F0;
 static const auto GetMouseX = (float(__thiscall*)(void*))0x007697F0;  // InterfaceManager::GetPipboyMouseX, 0..1280
+static const auto GetMouseY = (float(__thiscall*)(void*))0x007983C0;  // 0..960, from the top
+static const auto GetMouseWheel = (int(__thiscall*)(void*))0x0070EC70;
+static const auto GetControls = (void*(__thiscall*)(void*))0x00877720;
+static const auto GetMouseButton = (int(__thiscall*)(void*, int, int))0x00A23A50;  // button, 0 = is down
+static const auto GetStick = (int(__thiscall*)(void*, int, int))0x00A23390;        // controller, 7..10 = left x, left y, right x, right y
 static const auto PlayTileSound = (void(__thiscall*)(Tile*, int))0x00A0B110;
 static const auto IsTopMenuID = (bool(__cdecl*)(int))0x00702450;
 static const auto IsMenuVisible = (bool(__cdecl*)(int, unsigned))0x00702680;
@@ -418,6 +474,8 @@ static bool cameraReady;
 static int view;  // 1 = body, 0 = face
 static float placedHeight;  // the height for which the character was placed last, or -1
 static bool animate;        // the MCM setting
+static bool cameraMode;
+static FreeView freeView;
 static int framesToSettle;  // without animation, a new body still gets some frames to take its pose
 
 static float ViewZoom() { return view ? kBodyZoom : kFaceZoom; }
@@ -533,10 +591,16 @@ static void DrawWorld(RaceSexMenu* menu) {
         Log(text);
     }
     QueueLighting(GetSceneNode(0), GetPlayer3D(player, false), false);  // the menu keeps giving the character the lights of the studio
+    const float lens = camera->frustum.right;
+    if (cameraMode) {
+        float look[3][3];
+        freeView.Limit(lens);
+        freeView.Place(turn, rendered->worldPlace, lens, look, camera->translate);
+        memcpy(turn, look, sizeof turn);
+    } else PlaceCamera(studio, turn, rendered->worldPlace, lens, camera->translate);
     static const float north[3][3] = {{0, 0, 1}, {1, 0, 0}, {0, 1, 0}};  // columns: forward, up, right
     Multiply(turn, north, rotate);
     memcpy(camera->rotate, rotate, sizeof rotate);
-    PlaceCamera(studio, turn, rendered->worldPlace, camera->frustum.right, camera->translate);
     UpdateCameraMatrix(camera);
     // Main::OnIdle has hidden what the camera of the game does not see, such as the road behind the player. It does this again in the next frame.
     void* world = *(void**)0x011DEA10;
@@ -670,9 +734,8 @@ static void HookAnimation() {
     framesToSettle = kFramesToSettle;
 }
 
-// Camera mode hides the panel and lets the player move the view. Its end brings back the view from before.
-static bool cameraMode;
-
+// Camera mode hides the panel and has a camera of its own. Its end brings back the view from before.
+// shortcut: the free camera only works in the world, give it to the camera of the studio when some places keep the studio.
 static void SetCameraMode(RaceSexMenu* menu, bool on) {
     static struct { float start[3], end[3], zoomTarget, zoom, rotate[3][3]; } before;
     cameraMode = on;
@@ -683,6 +746,8 @@ static void SetCameraMode(RaceSexMenu* menu, bool on) {
         memcpy(before.rotate, menu->scene->rotate, sizeof before.rotate);
         before.zoomTarget = menu->zoomTarget;
         before.zoom = menu->zoom;
+        const float *place = menu->scene->translate, width = place[1] * kLens;
+        freeView = {width, width, 0, -place[2], 0};  // without the panel, the character stands in the middle
         return;
     }
     memcpy(menu->start, before.start, sizeof before.start);
@@ -693,8 +758,34 @@ static void SetCameraMode(RaceSexMenu* menu, bool on) {
     ZoomPlayer(menu, 0, true);
 }
 
-// lStewieAl's Tweaks pans the camera here with the right mouse button (or Y), so the character goes the other way than the mouse.
-// Reverses that, so the character follows the mouse. Outside camera mode the view stays in place. Without the Tweaks nothing moves here.
+// Moves the free camera. The game itself turns the character for a drag to the side or the right stick, and the camera goes around with it.
+static void MoveCamera() {
+    static float lastX, lastY;
+    static DWORD last;
+    void* mouse = GetInterface();
+    const float x = GetMouseX(mouse), y = GetMouseY(mouse), moveX = x - lastX, moveY = y - lastY;
+    const DWORD now = GetTickCount();
+    const float seconds = min(now - last, 100) * 0.001f;
+    lastX = x;
+    lastY = y;
+    last = now;
+    if (!cameraMode || !IsTopMenuID(0x40C)) return;
+    void* controls = GetControls(*(void**)0x011DEA0C);
+    if (GetMouseButton(controls, 1, 0)) freeView.Move(moveX, moveY);
+    else if (GetMouseButton(controls, 0, 0)) freeView.pitch += moveY * 0.006f;
+    if (const int wheel = GetMouseWheel(mouse)) freeView.Zoom(wheel > 0 ? 1.0f : -1.0f);
+    if (HasController()) {
+        const auto stick = [&](int axis) {
+            const int value = GetStick(controls, 0, axis);
+            return abs(value) > 8689 ? (value - (value > 0 ? 8689 : -8689)) / 24079.0f * seconds : 0;  // the game ignores the same range
+        };
+        freeView.Move(stick(7) * 640, -stick(8) * 640);
+        freeView.pitch -= stick(10) * 1.5f;
+    }
+    freeView.halfWidth += (freeView.wantedWidth - freeView.halfWidth) * min(seconds * 12, 1);
+}
+
+// lStewieAl's Tweaks pans the view here with the right mouse button (or Y). Undoes that: only camera mode moves the view, with its own camera.
 static bool __fastcall OnUpdate(void* rendered) {
     RaceSexMenu* menu = theMenu;
     if (!menu) return previousUpdate(rendered);
@@ -702,10 +793,9 @@ static bool __fastcall OnUpdate(void* rendered) {
     const bool result = previousUpdate(rendered);
     const float moveX = menu->start[0] - x, moveZ = menu->start[2] - z;
     if (moveX || moveZ) {
-        const float times = cameraMode ? 2.0f : 1.0f;
         for (float* end : {menu->start, menu->end}) {
-            end[0] -= times * moveX;
-            end[2] -= times * moveZ;
+            end[0] -= moveX;
+            end[2] -= moveZ;
         }
         ZoomPlayer(menu, 0, true);
     }
@@ -994,7 +1084,10 @@ static bool __fastcall OnGamepad(RaceSexMenu* menu, void*, int button, float val
         OnClick(menu, 0, kCameraID, 0);
         return true;
     }
-    if (top && cameraMode && button && button != -1) return true;  // the hidden panel must not react. 0 and -1 are no buttons
+    if (top && cameraMode && button && button != -1) {  // the hidden panel must not react. 0 and -1 are no buttons
+        if (button == kLT || button == kRT) freeView.Zoom(button == kRT ? 1.0f : -1.0f);
+        return true;
+    }
     // After the last tab, RT does what it does in the original menu: it asks if the character is done.
     if (top && (button == kLT || button == kRT) && ChangeTab(menu, button == kRT ? 1 : -1)) return true;
     if (top && (button == kX || button == kBack)) {
@@ -1025,10 +1118,10 @@ static void __fastcall OnIdle(RaceSexMenu* menu, void*) {
     if (list && list < 20 && TabList(list) == list) SetFloat(menu->back, kVisible, 0, true);
     SetFloat(menu->root, kUser8, GetSex(menu->npc) == 1 ? 1.0f : 0.0f, true);
     char hint[200];
-    const bool canPan = previousUpdate && *(DWORD*)&previousUpdate != 0x00974D90;  // the game's own function there does not pan
-    WriteHint(hint, list, HasController(), canPan, cameraMode);
+    WriteHint(hint, list, HasController(), cameraMode);
     const char* shown = GetString(menu->root, kUser6);
     if (!shown || strcmp(shown, hint)) SetString(menu->root, kUser6, hint, true);
+    MoveCamera();
     DoIdle(menu);
     UpdateView(menu, list);
     idleThread = GetCurrentThreadId();
