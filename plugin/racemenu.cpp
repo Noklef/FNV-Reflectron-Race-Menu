@@ -437,6 +437,7 @@ static const auto AddLight = (void*(__thiscall*)(void*, Light*, bool))0x00B5C940
 static const auto GetLight = (void*(__thiscall*)(void*, Light*))0x00B5B4A0;
 static const auto MoveLight = (void(__thiscall*)(void*, void*))0x00B5D270;       // ShadowSceneNode::UpdateLight, takes what GetLight returns
 static const auto RemoveLight = (void(__thiscall*)(void*, Light*))0x00B5EED0;
+static const auto SetStrength = (void(__thiscall*)(Light*, float))0x0050DD20;    // NiLight::SetDimmer, also marks the light as changed
 static const auto UpdateCameraMatrix = (void(__thiscall*)(Camera*))0x00A70BA0;
 static const auto GetTextures = (void*(__cdecl*)())0x004A0EA0;  // BSTextureManager
 static const auto GetRenderer = (void*(__cdecl*)())0x0043C4B0;
@@ -597,13 +598,13 @@ static bool drawing;       // the world picture is being drawn
 static DWORD idleThread;  // the thread that updated the menu in this frame. It is a worker thread while the game is not paused
 
 // The white light in front of the face, which the player can turn on, like in RaceMenu for Skyrim. It casts no shadow, and also reaches the room.
-static const float kLampDistance = 60, kLampRadius = 250, kLampStrength = 0.8f;
-static bool lampOn;  // as long as the game runs
+static const float kLampDistance = 60, kLampRadius = 250, kLampStrength[] = {0, 0.4f, 0.8f, 1.4f};  // off, low, medium, high
+static int lampLevel;  // as long as the game runs
 static Light* lamp;  // made once and kept
 
 static void UpdateLamp(const float place[3], const float rotate[3][3]) {
     void* world = GetSceneNode(0);
-    if (!lampOn) {
+    if (!lampLevel) {
         if (lamp) RemoveLight(world, lamp);
         return;
     }
@@ -612,9 +613,9 @@ static void UpdateLamp(const float place[3], const float rotate[3][3]) {
         if (!lamp) return;
         InterlockedIncrement(&lamp->owners);
         for (float& part : lamp->colour) part = 1;
-        lamp->strength = kLampStrength;
         lamp->radius = kLampRadius;
     }
+    SetStrength(lamp, kLampStrength[lampLevel]);
     for (int i = 0; i < 3; i++) lamp->place[i] = place[i] + rotate[i][1] * kLampDistance;  // the second column is the direction in which the character looks
     lamp->place[2] += (placedHeight > 0 ? placedHeight : kBodyHeight) * kNear.centre - (sitting ? kSitDrop : 0);
     Update(lamp);
@@ -1152,7 +1153,7 @@ static void __fastcall OnClick(RaceSexMenu* menu, void*, int id, Tile* tile) {
     if (id == kCameraID) {
         if (CurrentList(menu) < 20 && menu->scene && !menu->active) SetCameraMode(menu, !cameraMode);
     } else if (id == kLightID) {
-        if (CurrentList(menu) < 20) lampOn = !lampOn;
+        if (CurrentList(menu) < 20) lampLevel = (lampLevel + 1) % ARRAYSIZE(kLampStrength);
     } else if (cameraMode && id != kGrabID) return;  // a key for something on the hidden panel
     else if (tile && id >= kFirstTabID && id < kFirstTabID + kNumTabs) SetActiveList(menu, (int)GetFloat(tile, kUser0));
     else if (id == kResetID) ResetSlider(menu);
