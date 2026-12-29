@@ -166,16 +166,19 @@ struct History {
 // The line of key hints: only the keys that do something on this page. Lists from 20 up belong to Character Preset Menu.
 static void WriteHint(char (&text)[200], int list, bool controller, bool cameraMode) {
     if (cameraMode) {
-        strcpy_s(text, controller ? "Start: back  |  Right stick: rotate  |  Left stick: move  |  LT / RT: zoom" : "C: back  |  Drag: rotate  |  Right-drag: move  |  Wheel: zoom");
+        strcpy_s(text, controller ? "Right stick: rotate  |  Left stick: move  |  LT / RT: zoom" : "Drag: rotate  |  Right-drag: move  |  Wheel: zoom");
         return;
     }
     const bool ours = list < 20, sliders = list == 6 || (list >= 10 && ours);
-    sprintf_s(text, controller ? "%s%s%s%sRight stick: rotate and zoom%s" : "%s%s%s%sDrag: rotate  |  Wheel: zoom%s",
+    sprintf_s(text, controller ? "%s%s%s%sRight stick: rotate and zoom" : "%s%s%s%sDrag: rotate  |  Wheel: zoom",
               !ours ? "" : controller ? "LT / RT: category  |  " : "Shift + Left / Right: category  |  ",
               sliders ? controller ? "X: reset  |  " : "R: reset  |  " : controller ? "A: select  |  " : "Enter: select  |  ",
               !ours ? "" : controller ? "Back: undo  |  " : "Z: undo  |  ",
-              controller && TabList(list) != list ? "B: back  |  " : "",
-              !ours ? "" : controller ? "  |  Start: camera" : "  |  C: camera");
+              controller && TabList(list) != list ? "B: back  |  " : "");
+}
+
+static const char* CameraButton(bool controller, bool cameraMode) {
+    return controller ? cameraMode ? "Start: BACK" : "Start: CAMERA" : cameraMode ? "C: BACK" : "C: CAMERA";
 }
 
 struct Tile;
@@ -311,17 +314,18 @@ int main() {
     Check(order(0, 3, 1, 2), "a slider that is in place stays");
     char hint[200];
     WriteHint(hint, 5, false, false);
-    Check(!strcmp(hint, "Shift + Left / Right: category  |  Enter: select  |  Z: undo  |  Drag: rotate  |  Wheel: zoom  |  C: camera"), "hint, hair");
+    Check(!strcmp(hint, "Shift + Left / Right: category  |  Enter: select  |  Z: undo  |  Drag: rotate  |  Wheel: zoom"), "hint, hair");
     WriteHint(hint, 14, false, false);
-    Check(!strcmp(hint, "Shift + Left / Right: category  |  R: reset  |  Z: undo  |  Drag: rotate  |  Wheel: zoom  |  C: camera"), "hint, nose");
+    Check(!strcmp(hint, "Shift + Left / Right: category  |  R: reset  |  Z: undo  |  Drag: rotate  |  Wheel: zoom"), "hint, nose");
     WriteHint(hint, 14, true, false);
-    Check(!strcmp(hint, "LT / RT: category  |  X: reset  |  Back: undo  |  B: back  |  Right stick: rotate and zoom  |  Start: camera"), "hint, controller");
+    Check(!strcmp(hint, "LT / RT: category  |  X: reset  |  Back: undo  |  B: back  |  Right stick: rotate and zoom"), "hint, controller");
     WriteHint(hint, 14, false, true);
-    Check(!strcmp(hint, "C: back  |  Drag: rotate  |  Right-drag: move  |  Wheel: zoom"), "hint, camera mode");
+    Check(!strcmp(hint, "Drag: rotate  |  Right-drag: move  |  Wheel: zoom"), "hint, camera mode");
     WriteHint(hint, 14, true, true);
-    Check(!strcmp(hint, "Start: back  |  Right stick: rotate  |  Left stick: move  |  LT / RT: zoom"), "hint, camera mode, controller");
+    Check(!strcmp(hint, "Right stick: rotate  |  Left stick: move  |  LT / RT: zoom"), "hint, camera mode, controller");
     WriteHint(hint, 0x60, false, false);
     Check(!strcmp(hint, "Enter: select  |  Drag: rotate  |  Wheel: zoom"), "hint, presets");
+    Check(!strcmp(CameraButton(false, false), "C: CAMERA") && !strcmp(CameraButton(true, true), "Start: BACK"), "camera button");
     puts("selftest ok");
 }
 #else
@@ -1154,6 +1158,11 @@ static bool __fastcall OnGamepad(RaceSexMenu* menu, void*, int button, float val
     return top && (button == kLeft || button == kRight) && ChangeTab(menu, button == kRight ? 1 : -1);
 }
 
+static void ShowText(RaceSexMenu* menu, int trait, const char* text) {
+    const char* shown = GetString(menu->root, trait);
+    if (!shown || strcmp(shown, text)) SetString(menu->root, trait, text, true);
+}
+
 static void __fastcall OnIdle(RaceSexMenu* menu, void*) {
     if (!menu->active) {
         if (!start.valid) SaveStart(menu);
@@ -1175,8 +1184,8 @@ static void __fastcall OnIdle(RaceSexMenu* menu, void*) {
     SetFloat(menu->root, kUser8, GetSex(menu->npc) == 1 ? 1.0f : 0.0f, true);
     char hint[200];
     WriteHint(hint, list, HasController(), cameraMode);
-    const char* shown = GetString(menu->root, kUser6);
-    if (!shown || strcmp(shown, hint)) SetString(menu->root, kUser6, hint, true);
+    ShowText(menu, kUser6, hint);
+    ShowText(menu, kUser5, CameraButton(HasController(), cameraMode));
     MoveCamera();
     DoIdle(menu);
     UpdateView(menu, list);

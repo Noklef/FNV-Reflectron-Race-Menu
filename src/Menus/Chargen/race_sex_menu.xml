@@ -1,7 +1,7 @@
 <!-- race_sex_menu.xml: full-screen race menu. Based on the original game file.
 	At scale 1 the model shows only y 120..840 of the 1280x960 menu space, so keep everything inside _width, _top and _bottom.
 	Tile names, ids 0-5 and 100-105, and templates are used by the game code. Do not rename them.
-	Ids 200-208 and 210-212, and user3/user7/user8/user9 of the menu and user7/user8 of the sliders, are used by Reflectron.dll. -->
+	Ids 200-208 and 210-212, and user3/user5 to user9 of the menu and user7/user8 of the sliders, are used by Reflectron.dll. -->
 <menu name="RaceSexMenu">
 	<class> &RaceSexMenu; </class>
 	<stackingtype> &no_click_past; </stackingtype>
@@ -15,6 +15,7 @@
 	<user1></user1>		<!-- slider bar left -->
 	<user2></user2>		<!-- slider bar right -->
 	<user3> 0 </user3>	<!-- set by Reflectron.dll: 1 = camera mode, which hides the panel and the category bar -->
+	<user5></user5>		<!-- set by Reflectron.dll: the text of the camera button -->
 	<user6></user6>		<!-- set by Reflectron.dll: the key hints of the open page -->
 	<user7> 0 </user7>	<!-- set by Reflectron.dll: 0, 1 = new character, 2 = barber, 3 = surgeon -->
 	<user8> 0 </user8>	<!-- set by Reflectron.dll: 1 = female -->
@@ -387,37 +388,6 @@
 				<_verbuf> <copy src="sibling(RSM_back_button)" trait="_verbuf"/> </_verbuf>
 				<_text_y_adjust> <copy src="sibling(RSM_back_button)" trait="_text_y_adjust"/> </_text_y_adjust>
 			</hotrect>
-			<hotrect name="RSM_camera_button">
-				<id> 212 </id>
-				<include src="text_box.xml"/>
-				<visible>	<!-- not on the pages of Character Preset Menu -->
-					<copy src="io()" trait="user0"/>
-					<lt> 20 </lt>
-				</visible>
-				<string> CAMERA </string>
-				<justify> &left; </justify>
-				<font> 3 </font>
-				<alpha>
-					<copy> 255 </copy>
-					<onlyif>
-						<copy src="me()" trait="mouseover"/>
-						<eq> 1 </eq>
-					</onlyif>
-				</alpha>
-				<brightness> 64 </brightness>
-				<clicksound> UIPipBoyMode </clicksound>
-				<_x>
-					<copy src="parent()" trait="width"/>
-					<sub src="me()" trait="width"/>
-					<div> 2 </div>
-				</_x>
-				<_y> <copy src="sibling(RSM_back_button)" trait="_y"/> </_y>
-				<_box_visible> &false; </_box_visible>
-				<_InheritBrightness> &false; </_InheritBrightness>
-				<_horbuf> <copy src="sibling(RSM_back_button)" trait="_horbuf"/> </_horbuf>
-				<_verbuf> <copy src="sibling(RSM_back_button)" trait="_verbuf"/> </_verbuf>
-				<_text_y_adjust> <copy src="sibling(RSM_back_button)" trait="_text_y_adjust"/> </_text_y_adjust>
-			</hotrect>
 		</image> <!-- RSM_Background -->
 		<hotrect name="RSM_Face_Grab">
 			<id> 1 </id>
@@ -453,15 +423,6 @@
 			<clicksound>UIMenuPrevNext</clicksound>
 		</hotrect>
 
-		<hotrect name="RSM_camera">	<!-- only for the C key -->
-			<id> 212 </id>
-			<target> &true; </target>
-			<visible> &true; </visible>
-			<width> 0 </width>
-			<height> 0 </height>
-			<clicksound> UIPipBoyMode </clicksound>
-		</hotrect>
-
 		<!-- key hints -->
 		<image name="RSM_strip_bottom">
 			<filename> solid.dds </filename>
@@ -490,11 +451,50 @@
 			<depth> 2 </depth>
 			<font> 3 </font>
 			<justify> &center; </justify>
-			<x> <copy src="io()" trait="_width"/> <div> 2 </div> </x>
+			<x>	<!-- the centre of the screen, or further left if the text would touch the camera button -->
+				<copy src="io()" trait="_width"/>
+				<div> 2 </div>
+				<min>
+					<copy src="me()" trait="width"/>
+					<div> -2 </div>
+					<sub> 20 </sub>
+					<add src="sibling(RSM_camera)" trait="x"/>
+				</min>
+			</x>
 			<y> <copy src="io()" trait="_bottom"/> <sub> 30 </sub> </y>
 			<alpha> 170 </alpha>
 			<string> <copy src="io()" trait="user6"/> </string>
 		</text>
+		<hotrect name="RSM_camera">	<!-- also for the C key. Not in the panel, so that it stays in camera mode -->
+			<id> 212 </id>
+			<include src="text_box.xml"/>
+			<visible>	<!-- not on the pages of Character Preset Menu -->
+				<copy src="io()" trait="user0"/>
+				<lt> 20 </lt>
+			</visible>
+			<string> <copy src="io()" trait="user5"/> </string>
+			<depth> 2 </depth>
+			<font> 3 </font>
+			<alpha>
+				<copy> 255 </copy>
+				<onlyif>
+					<copy src="me()" trait="mouseover"/>
+					<eq> 1 </eq>
+				</onlyif>
+			</alpha>
+			<brightness> 64 </brightness>
+			<clicksound> UIPipBoyMode </clicksound>
+			<_x>	<!-- the text ends as far from the edge as the panel on the other side -->
+				<copy src="io()" trait="_width"/>
+				<sub> 35 </sub>
+				<sub src="me()" trait="width"/>
+			</_x>
+			<_y> <copy src="io()" trait="_bottom"/> <sub> 40 </sub> </_y>
+			<_box_visible> &false; </_box_visible>
+			<_InheritBrightness> &false; </_InheritBrightness>
+			<_horbuf> 10 </_horbuf>
+			<_verbuf> 5 </_verbuf>
+		</hotrect>
 	</rect> <!-- NOGLOW_BRANCH -->
 
 	<template name="RSM_list_item_template">
