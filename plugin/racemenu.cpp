@@ -708,29 +708,15 @@ static void UpdateLamp(const float place[3], const float rotate[3][3]) {
     else AddLight(world, lamp, true);
 }
 
-// Puts the character in the world and draws the world as seen by a camera in front of it. In the menu the character turns in front of a
-// fixed camera. Here the whole studio turns the other way, so the character keeps its direction and the camera goes around it.
-// The camera goes through walls and the ground. That is accepted, so there is no check for it.
-static void DrawWorld(RaceSexMenu* menu) {
-    inWorld = false;
-    if (atBirth || failedPictures >= 60) return;
-    RenderedMenu* rendered = GetRenderedMenu(GetInterface());
-    Camera* camera = theSceneGraph ? theSceneGraph->camera : 0;
-    if (!camera || !menu->scene || !rendered || rendered->scene != menu->scene || !rendered->worldParent) return;
-    float back[3][3], turn[3][3], rotate[3][3], facing[3][3], place[3];
-    if (!TurnBack(menu->scene->rotate, back)) return;
-    if (chair) {
-        SeatInChair(chair->place, chair->turn[2], place, facing);
-    } else {
-        for (int i = 0; i < 3; i++) place[i] = rendered->worldPlace[i] + (sitting ? kSeat[i] : 0);
-        memcpy(facing, rendered->worldRotate, sizeof facing);
-    }
-    Multiply(facing, back, turn);
-    Object* body = GetPlayer3D(thePlayer, false);
-    if (!body) return;
-    const bool moved = menu->scene->parent != rendered->worldParent;
-    if (moved) Attach(rendered->worldParent, menu->scene);
-    // The game can write the place of the player in the world into the body (TESObjectREFR::Update3DPosition), also while it is in the menu.
+// Where the body goes in the world, and the direction in which it looks (second column).
+static void FindPlace(const RenderedMenu* rendered, float (&place)[3], float (&facing)[3][3]) {
+    if (chair) return SeatInChair(chair->place, chair->turn[2], place, facing);
+    for (int i = 0; i < 3; i++) place[i] = rendered->worldPlace[i] + (sitting ? kSeat[i] : 0);
+    memcpy(facing, rendered->worldRotate, sizeof facing);
+}
+
+// The game can write the place of the player in the world into the body (TESObjectREFR::Update3DPosition), also while it is in the menu.
+static void PutBodyBack(Object* body) {
     static const float home[3] = {0, -5, 0}, upright[3][3] = {{1, 0, 0}, {0, 1, 0}, {0, 0, 1}};  // as FORenderedMenuRaceSex sets them
     static bool logged;
     if (!logged && memcmp(body->translate, home, sizeof home)) {
@@ -739,44 +725,30 @@ static void DrawWorld(RaceSexMenu* menu) {
     }
     memcpy(body->translate, home, sizeof home);
     memcpy(body->rotate, upright, sizeof upright);
-    float studio[3], studioRotate[3][3], cameraRotate[3][3], cameraPlace[3];
-    memcpy(studio, menu->scene->translate, sizeof studio);  // zoom, panning and turning keep working with these two
-    memcpy(studioRotate, menu->scene->rotate, sizeof studioRotate);
-    memcpy(cameraRotate, camera->rotate, sizeof cameraRotate);
-    memcpy(cameraPlace, camera->translate, sizeof cameraPlace);
+}
 
-    memcpy(menu->scene->translate, place, sizeof studio);
-    Multiply(turn, studioRotate, rotate);
-    memcpy(menu->scene->rotate, rotate, sizeof rotate);
-    Update(menu->scene);
-    if (moved) {
-        const float* result = body->worldTranslate;
-        char text[128];
-        sprintf_s(text, "in world: character at %g %g %g, wanted %g %g %g, lens %g", result[0], result[1], result[2], place[0], place[1], place[2], camera->frustum.right);
-        Log(text);
-    }
-    // A zoom or a new face gives the character the lights of the studio, which do not reach it here. Without the second call it is black for a frame.
-    UpdateLamp(place, facing);
-    QueueLighting(GetSceneNode(0), body, false);
-    ProcessLighting(GetSceneNode(0));
-    const Frustum gameFrustum = camera->frustum;
-    const float lens = WorldLens(cameraMode ? freeView.halfWidth : studio[1] * kLens, gameFrustum.right), size = lens / gameFrustum.right;
-    Frustum frustum = gameFrustum;
+// Points the camera of the game at the character. "studio" is where the character stands for the camera of the studio.
+static void AimCamera(Camera* camera, const float studio[3], const float turn[3][3], const float place[3]) {
+    Frustum frustum = camera->frustum;
+    const float lens = WorldLens(cameraMode ? freeView.halfWidth : studio[1] * kLens, frustum.right), size = lens / frustum.right;
     for (float* side : {&frustum.left, &frustum.right, &frustum.top, &frustum.bottom}) *side *= size;
     SetFrustum(camera, &frustum);
+    float look[3][3], rotate[3][3];
     if (cameraMode) {
-        float look[3][3];
         freeView.Limit(lens);
         freeView.Place(turn, place, lens, look, camera->translate);
-        memcpy(turn, look, sizeof turn);
     } else {
-        if (sitting) place[2] -= kSitDrop;
-        PlaceCamera(studio, turn, place, lens, camera->translate);
+        const float head[3] = {place[0], place[1], place[2] - (sitting ? kSitDrop : 0)};
+        PlaceCamera(studio, turn, head, lens, camera->translate);
+        memcpy(look, turn, sizeof look);
     }
     static const float north[3][3] = {{0, 0, 1}, {1, 0, 0}, {0, 1, 0}};  // columns: forward, up, right
-    Multiply(turn, north, rotate);
+    Multiply(look, north, rotate);
     memcpy(camera->rotate, rotate, sizeof rotate);
     UpdateCameraMatrix(camera);
+}
+
+static void DrawFrom(Camera* camera) {
     // Main::OnIdle has hidden what the camera of the game does not see, such as the road behind the player. It does this again in the next frame.
     ResetVisibility(theWorld, true, true);
     UpdateOcclusion(GetSceneNode(0), camera);
@@ -784,18 +756,61 @@ static void DrawWorld(RaceSexMenu* menu) {
     Object* arms = GetPlayer3D(thePlayer, true);
     const bool hidden = !arms || IsHidden(arms);
     if (!hidden) SetHidden(arms, true);
-
     drawing = true;
     DrawWorldPicture(theGame);
     drawing = false;
-
     if (!hidden) SetHidden(arms, false);
+}
+
+// Puts the character in the world and draws the world as seen by a camera in front of it. In the menu the character turns in front of a
+// fixed camera. Here the whole studio turns the other way, so the character keeps its direction and the camera goes around it.
+// The camera goes through walls and the ground. That is accepted, so there is no check for it.
+static void DrawWorld(RaceSexMenu* menu) {
+    inWorld = false;
+    if (atBirth || failedPictures >= 60) return;
+    RenderedMenu* rendered = GetRenderedMenu(GetInterface());
+    Camera* camera = theSceneGraph ? theSceneGraph->camera : 0;
+    Object *scene = menu->scene, *body = GetPlayer3D(thePlayer, false);
+    if (!camera || !scene || !body || !rendered || rendered->scene != scene || !rendered->worldParent) return;
+    float back[3][3], turn[3][3], rotate[3][3], facing[3][3], place[3];
+    if (!TurnBack(scene->rotate, back)) return;
+    FindPlace(rendered, place, facing);
+    Multiply(facing, back, turn);
+
+    // The picture needs other values here. The game gets its own back at the end: zoom, panning and turning keep working with those of the scene.
+    float studio[3], studioRotate[3][3], cameraRotate[3][3], cameraPlace[3];
+    memcpy(studio, scene->translate, sizeof studio);
+    memcpy(studioRotate, scene->rotate, sizeof studioRotate);
+    memcpy(cameraRotate, camera->rotate, sizeof cameraRotate);
+    memcpy(cameraPlace, camera->translate, sizeof cameraPlace);
+    const Frustum gameFrustum = camera->frustum;
+
+    const bool moved = scene->parent != rendered->worldParent;
+    if (moved) Attach(rendered->worldParent, scene);
+    PutBodyBack(body);
+    memcpy(scene->translate, place, sizeof place);
+    Multiply(turn, studioRotate, rotate);
+    memcpy(scene->rotate, rotate, sizeof rotate);
+    Update(scene);
+    if (moved) {
+        const float* result = body->worldTranslate;
+        char text[128];
+        sprintf_s(text, "in world: character at %g %g %g, wanted %g %g %g, lens %g", result[0], result[1], result[2], place[0], place[1], place[2], gameFrustum.right);
+        Log(text);
+    }
+    // A zoom or a new face gives the character the lights of the studio, which do not reach it here. Without the second call it is black for a frame.
+    UpdateLamp(place, facing);
+    QueueLighting(GetSceneNode(0), body, false);
+    ProcessLighting(GetSceneNode(0));
+    AimCamera(camera, studio, turn, place);
+    DrawFrom(camera);
+
     memcpy(camera->rotate, cameraRotate, sizeof cameraRotate);
     memcpy(camera->translate, cameraPlace, sizeof cameraPlace);
     SetFrustum(camera, &gameFrustum);
     UpdateCameraMatrix(camera);
-    memcpy(menu->scene->translate, studio, sizeof studio);
-    memcpy(menu->scene->rotate, studioRotate, sizeof studioRotate);
+    memcpy(scene->translate, studio, sizeof studio);
+    memcpy(scene->rotate, studioRotate, sizeof studioRotate);
     inWorld = true;
 }
 
