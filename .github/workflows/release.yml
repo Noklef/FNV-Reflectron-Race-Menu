@@ -1,0 +1,23 @@
+# Builds the mod and publishes it as a GitHub release when a version tag such as v1.0.0 is pushed.
+name: Release
+on:
+  push:
+    tags: ['v*']
+permissions:
+  contents: write # to create the release
+jobs:
+  release:
+    runs-on: windows-2022 # has Visual Studio 2022 and the Windows SDK that build.js uses
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v7
+      - run: node build.js
+      - name: Publish the zip
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version="${GITHUB_REF_NAME#v}"
+          mv dist/Reflectron.zip "dist/Reflectron-$version.zip"
+          gh release create "$GITHUB_REF_NAME" "dist/Reflectron-$version.zip" --title "Reflectron $version" --generate-notes
