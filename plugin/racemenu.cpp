@@ -312,6 +312,7 @@ static const auto GetModel = (Object*(__thiscall*)(Tile*))0x0056C7F0;
 static const auto GetMouseX = (float(__thiscall*)(void*))0x007697F0;  // InterfaceManager::GetPipboyMouseX, 0..1280
 static const auto PlayTileSound = (void(__thiscall*)(Tile*, int))0x00A0B110;
 static const auto IsTopMenuID = (bool(__cdecl*)(int))0x00702450;
+static const auto IsMenuVisible = (bool(__cdecl*)(int, unsigned))0x00702680;
 static const auto GetSex = (int(__thiscall*)(void*))0x005F0CC0;  // 1 = female
 static const auto GetRace = (void*(__thiscall*)(void*))0x004AC110;
 static const auto SetActiveList = (bool(__thiscall*)(RaceSexMenu*, int))0x007AF180;
@@ -578,7 +579,8 @@ static IDirect3DSurface9* GetSurface(BYTE* rendered) {  // of a BSRenderedTextur
 }
 
 // Main::RenderMenuBackground -> InterfaceManager::GetCurrentImagespaceMod. The game blurs the world behind its own menus (PopupBackgroundFX).
-static void* __fastcall OnGetPauseEffect(void* interfaceManager) { return drawing ? 0 : GetPauseEffect(interfaceManager); }
+// The pause menu (0x3F5) can open on top of the race menu and shows the same picture, so it keeps the blur.
+static void* __fastcall OnGetPauseEffect(void* interfaceManager) { return drawing && !IsMenuVisible(0x3F5, 0) ? 0 : GetPauseEffect(interfaceManager); }
 
 // At each opening, because Real Time Menus puts its own call here after our plugin has loaded.
 static void HookPauseEffect() {
