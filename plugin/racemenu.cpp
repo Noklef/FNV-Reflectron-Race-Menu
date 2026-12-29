@@ -554,21 +554,32 @@ static void FitScreen() {
 }
 
 static float background[3] = {0.045f, 0.052f, 0.048f};  // the studio behind the character
-static bool cameraReady;
-static int view;  // 1 = body, 0 = face
-static float placedHeight;  // the height for which the character was placed last, or -1
-static bool animate;        // the MCM setting
-static bool cameraMode;
-static FreeView freeView;
-static int framesToSettle;  // without animation, a new body still gets some frames to take its pose
+
+// What belongs to one opening of the menu. OnCreateLists resets all of it.
+static struct Session {
+    bool animate;            // the MCM settings
+    float guiScale;
+    bool atBirth;            // in Vault 101 the father shows a picture of the grown-up player on the gene projector, so the menu keeps the dark studio
+    bool cameraReady;
+    int view;                // 1 = body, 0 = face
+    float placedHeight = -1; // the height for which the character was placed last, or -1
+    int framesToSettle;      // without animation, a new body still gets some frames to take its pose
+    bool cameraMode;
+    FreeView freeView;
+    bool sitting;
+    void* seated;            // the animation that got the sitting pose
+    Reference* chair;        // the barber chair in which the character sits, or 0
+    bool inWorld;            // the world picture is ready
+    int failedPictures;      // world pictures in a row that did not reach the menu. After 60 the menu keeps the studio until it opens again
+    DWORD idleThread;        // the thread that updated the menu in this frame. It is a worker thread while the game is not paused
+    Start start;             // what the reset controls go back to: the character at the opening, or after the last new sex, race or preset
+    Tile* resetAll;
+} session;
 
 // At Doc Mitchell's the player sits on the bed, but the game only animates the first-person camera for that. The body stands next to the bed.
 static const float kBedside[3] = {2257.04f, 2318.22f, 7360};  // VCG01PlayerStartMarkerREF
 static const float kSeat[3] = {28, 28, 4};                    // from there to the edge of the bed, in world directions. The mattress is 4 higher than a chair
 static const float kSitDrop = 31.4f;                          // how much lower the head is than that of a standing character
-static bool sitting;
-static void* seated;  // the animation that got the sitting pose
-static Reference* chair;   // the barber chair in which the character sits, or 0
 
 // The chair of the barber in front of the player, if nobody sits in it.
 // shortcut: only the two barbers of the game with a chair, search the room for one if mods with barber chairs need it.
@@ -588,22 +599,19 @@ static bool IsAtBed(const float place[3]) {
     return fabsf(place[0] - kBedside[0]) < 1 && fabsf(place[1] - kBedside[1]) < 1 && fabsf(place[2] - kBedside[2]) < 1;
 }
 
-// At the birth in Vault 101 the father shows a picture of the grown-up player on the gene projector. So the menu keeps the dark studio there.
-static bool atBirth;
-
 static bool IsAtBirth() {
     void* quest = LookupForm(0x1F388);  // CG00
     double stage = 0;
     return quest && GetStage(0, quest, 0, &stage) && stage >= 42 && stage < 62;  // from the name until this menu closes
 }
 
-static float ViewZoom() { return view ? kBodyZoom : kFaceZoom; }
+static float ViewZoom() { return session.view ? kBodyZoom : kFaceZoom; }
 
 // Sets where the character stands. Returns false if its height did not change, because lStewieAl's Tweaks pans the view with the same values.
 static bool PlaceCharacter(RaceSexMenu* menu) {
     const float height = GetActorHeight(thePlayer);
-    if (height == placedHeight) return false;
-    placedHeight = height;
+    if (height == session.placedHeight) return false;
+    session.placedHeight = height;
     const float scale = height > 0 ? height / kBodyHeight : 1;
     const float start[3] = {0, kNear.halfWidth * scale / kLens, -kNear.centre}, end[3] = {0, kFar.halfWidth * scale / kLens, -kFar.centre};
     memcpy(menu->start, start, sizeof start);
@@ -617,25 +625,23 @@ static void Update(void* object) {
     UpdateObject(object, data);
 }
 
-static float guiScale;  // the MCM setting
-
 // Shrinks the whole menu towards its top left corner. The game finds clicks with the same shapes, so they stay right.
 static void ScaleMenu(RaceSexMenu* menu) {
     Object* model = GetModel(menu->root);
-    if (!model || model->scale == guiScale) return;
-    model->scale = guiScale;
+    if (!model || model->scale == session.guiScale) return;
+    model->scale = session.guiScale;
     Update(model);
 }
 
 static void UpdateView(RaceSexMenu* menu, int list) {
     RenderedMenu* rendered = GetRenderedMenu(GetInterface());
     if (!menu->scene || !rendered || rendered->scene != menu->scene || !rendered->camera || !rendered->lights) return;  // not open yet
-    if (!cameraReady) {
-        cameraReady = true;
-        chair = GetFloat(menu->root, kUser7) >= 2 ? FindBarberChair(rendered->worldPlace) : 0;
-        if (chair) Log("sits in the barber chair");
-        sitting = chair || IsAtBed(rendered->worldPlace);
-        seated = 0;
+    if (!session.cameraReady) {
+        session.cameraReady = true;
+        session.chair = GetFloat(menu->root, kUser7) >= 2 ? FindBarberChair(rendered->worldPlace) : 0;
+        if (session.chair) Log("sits in the barber chair");
+        session.sitting = session.chair || IsAtBed(rendered->worldPlace);
+        session.seated = 0;
         // The original view is square, but the picture is 4:3, so the character looks too wide. The shift moves the character to
         // the right of the panel and still shows it from the front.
         Frustum frustum = rendered->camera->frustum;
@@ -651,11 +657,11 @@ static void UpdateView(RaceSexMenu* menu, int list) {
     static DWORD last;
     const DWORD now = GetTickCount(), elapsed = now - last;
     last = now;
-    if (list < 20 && view != (list <= 1)) {  // Sex and Race show the body, the other lists the face
-        view = list <= 1;
+    if (list < 20 && session.view != (list <= 1)) {  // Sex and Race show the body, the other lists the face
+        session.view = list <= 1;
         menu->zoomTarget = ViewZoom();
         moving = true;
-        placedHeight = -1;  // also ends panning
+        session.placedHeight = -1;  // also ends panning
     }
     if (PlaceCharacter(menu)) ZoomPlayer(menu, 0, true);
     // With a mouse the game moves the character to zoomTarget. With a controller it does not use zoomTarget.
@@ -677,10 +683,7 @@ static void UpdateView(RaceSexMenu* menu, int list) {
 // NiNode::AttachChild, which also takes the child away from its old parent.
 static void Attach(Object* parent, Object* child) { ((void(__thiscall*)(Object*, Object*, bool))parent->vtable[0x37])(parent, child, true); }
 
-static bool inWorld;       // the world picture is ready
-static bool drawing;       // the world picture is being drawn
-static int failedPictures;  // world pictures in a row that did not reach the menu. After 60 the menu keeps the studio until it opens again
-static DWORD idleThread;  // the thread that updated the menu in this frame. It is a worker thread while the game is not paused
+static bool drawing;  // the world picture is being drawn
 
 // The white light in front of the face, which the player can turn on, like in RaceMenu for Skyrim. It casts no shadow, and also reaches the room.
 static const float kLampDistance = 60, kLampRadius = 250, kLampStrength[] = {0, 0.4f, 0.8f, 1.4f};  // off, low, medium, high
@@ -702,7 +705,7 @@ static void UpdateLamp(const float place[3], const float rotate[3][3]) {
     }
     SetStrength(lamp, kLampStrength[lampLevel]);
     for (int i = 0; i < 3; i++) lamp->place[i] = place[i] + rotate[i][1] * kLampDistance;  // the second column is the direction in which the character looks
-    lamp->place[2] += (placedHeight > 0 ? placedHeight : kBodyHeight) * kNear.centre - (sitting ? kSitDrop : 0);
+    lamp->place[2] += (session.placedHeight > 0 ? session.placedHeight : kBodyHeight) * kNear.centre - (session.sitting ? kSitDrop : 0);
     Update(lamp);
     if (void* added = GetLight(world, lamp)) MoveLight(world, added);
     else AddLight(world, lamp, true);
@@ -710,8 +713,8 @@ static void UpdateLamp(const float place[3], const float rotate[3][3]) {
 
 // Where the body goes in the world, and the direction in which it looks (second column).
 static void FindPlace(const RenderedMenu* rendered, float (&place)[3], float (&facing)[3][3]) {
-    if (chair) return SeatInChair(chair->place, chair->turn[2], place, facing);
-    for (int i = 0; i < 3; i++) place[i] = rendered->worldPlace[i] + (sitting ? kSeat[i] : 0);
+    if (session.chair) return SeatInChair(session.chair->place, session.chair->turn[2], place, facing);
+    for (int i = 0; i < 3; i++) place[i] = rendered->worldPlace[i] + (session.sitting ? kSeat[i] : 0);
     memcpy(facing, rendered->worldRotate, sizeof facing);
 }
 
@@ -730,15 +733,15 @@ static void PutBodyBack(Object* body) {
 // Points the camera of the game at the character. "studio" is where the character stands for the camera of the studio.
 static void AimCamera(Camera* camera, const float studio[3], const float turn[3][3], const float place[3]) {
     Frustum frustum = camera->frustum;
-    const float lens = WorldLens(cameraMode ? freeView.halfWidth : studio[1] * kLens, frustum.right), size = lens / frustum.right;
+    const float lens = WorldLens(session.cameraMode ? session.freeView.halfWidth : studio[1] * kLens, frustum.right), size = lens / frustum.right;
     for (float* side : {&frustum.left, &frustum.right, &frustum.top, &frustum.bottom}) *side *= size;
     SetFrustum(camera, &frustum);
     float look[3][3], rotate[3][3];
-    if (cameraMode) {
-        freeView.Limit(lens);
-        freeView.Place(turn, place, lens, look, camera->translate);
+    if (session.cameraMode) {
+        session.freeView.Limit(lens);
+        session.freeView.Place(turn, place, lens, look, camera->translate);
     } else {
-        const float head[3] = {place[0], place[1], place[2] - (sitting ? kSitDrop : 0)};
+        const float head[3] = {place[0], place[1], place[2] - (session.sitting ? kSitDrop : 0)};
         PlaceCamera(studio, turn, head, lens, camera->translate);
         memcpy(look, turn, sizeof look);
     }
@@ -766,8 +769,8 @@ static void DrawFrom(Camera* camera) {
 // fixed camera. Here the whole studio turns the other way, so the character keeps its direction and the camera goes around it.
 // The camera goes through walls and the ground. That is accepted, so there is no check for it.
 static void DrawWorld(RaceSexMenu* menu) {
-    inWorld = false;
-    if (atBirth || failedPictures >= 60) return;
+    session.inWorld = false;
+    if (session.atBirth || session.failedPictures >= 60) return;
     RenderedMenu* rendered = GetRenderedMenu(GetInterface());
     Camera* camera = theSceneGraph ? theSceneGraph->camera : 0;
     Object *scene = menu->scene, *body = GetPlayer3D(thePlayer, false);
@@ -811,7 +814,7 @@ static void DrawWorld(RaceSexMenu* menu) {
     UpdateCameraMatrix(camera);
     memcpy(scene->translate, studio, sizeof studio);
     memcpy(scene->rotate, studioRotate, sizeof studioRotate);
-    inWorld = true;
+    session.inWorld = true;
 }
 
 static IDirect3DSurface9* GetSurface(BYTE* rendered) {  // of a BSRenderedTexture. The caller releases it
@@ -853,11 +856,11 @@ static void ReturnToStudio(RaceSexMenu* menu) {
 
 // Main::OnIdle -> Main::Swap, on the main thread. The wait menu of the game also draws its world picture at this point.
 static void __fastcall OnSwap(void* main) {
-    if (idleThread == GetCurrentThreadId() && theMenu) {
+    if (session.idleThread == GetCurrentThreadId() && theMenu) {
         DrawWorld(theMenu);
-        if (!inWorld) ReturnToStudio(theMenu);
+        if (!session.inWorld) ReturnToStudio(theMenu);
     }
-    idleThread = 0;
+    session.idleThread = 0;
     Swap(main);
 }
 
@@ -865,7 +868,7 @@ static void __fastcall OnSwap(void* main) {
 static void __fastcall OnDrawTiles(void* rendered, void*, void* target, int clear, BYTE* picture) {
     // The picture of the studio is anti-aliased, so the game would draw the menu on a hidden copy without the world.
     // Type 49 has the same size and is not anti-aliased. The other terminals use it.
-    BYTE* world = inWorld ? BorrowTexture(GetTextures(), GetRenderer(), 49, 0, 0, 0) : 0;
+    BYTE* world = session.inWorld ? BorrowTexture(GetTextures(), GetRenderer(), 49, 0, 0, 0) : 0;
     if (world) {
         IDirect3DSurface9 *from = GetSurface(theWorldPicture), *to = GetSurface(world);
         HRESULT result = E_FAIL;
@@ -888,19 +891,19 @@ static void __fastcall OnDrawTiles(void* rendered, void*, void* target, int clea
         }
         if (SUCCEEDED(result)) picture = world;
     }
-    if (inWorld) failedPictures = world && picture == world ? 0 : failedPictures + 1;
+    if (session.inWorld) session.failedPictures = world && picture == world ? 0 : session.failedPictures + 1;
     DrawTiles(rendered, target, clear, picture);
     if (world) ReturnTexture(GetTextures(), world);
 }
 
 // The game takes the character out of the studio when the menu closes, so the scene must be there.
 static void __fastcall OnCloseRendered(RenderedMenu* rendered) {
-    inWorld = false;
-    idleThread = 0;
+    session.inWorld = false;
+    session.idleThread = 0;
     if (rendered->scene && rendered->scene->parent != GetSceneNode(3)) Attach(GetSceneNode(3), rendered->scene);
-    if (sitting) PlayGroup(GetAnimation(thePlayer, false), 0, 1, -1, -1);  // stands again
-    sitting = false;
-    chair = 0;
+    if (session.sitting) PlayGroup(GetAnimation(thePlayer, false), 0, 1, -1, -1);  // stands again
+    session.sitting = false;
+    session.chair = 0;
     if (lamp) RemoveLight(GetSceneNode(0), lamp);
     CloseRendered(rendered);
     Log("closed");
@@ -915,24 +918,24 @@ static void LimitZoom() {
 
 // Lets the character sit instead of stand. The game loads the pose in the background, so this runs in each frame.
 static void Sit(void* player, Animation* animation) {
-    if (seated != animation) {  // a new body has a new animation
+    if (session.seated != animation) {  // a new body has a new animation
         void* idle = LookupForm(0x3BCB);  // ChairDynamicIdle
         if (!idle) return;
-        seated = animation;
+        session.seated = animation;
         LoadIdle(animation, idle, player, 0);
     }
     if (animation->loadingIdle && !AddLoadedIdle(animation)) return;  // still loading
     if ((BYTE)GetGroup(animation, 0) == 1) return;                          // DynamicIdle
     PlayGroup(animation, 1, 1, -1, -1);
-    framesToSettle = kFramesToSettle * 6;  // the game blends from standing to sitting
+    session.framesToSettle = kFramesToSettle * 6;  // the game blends from standing to sitting
 }
 
 // FORenderedMenuRaceSex::OnIdle -> Actor::UpdateAnimationMovement.
 static void __fastcall OnAnimate(void* player, void*, Animation* animation, float time) {
     if (IsMenuVisible(kPauseMenu, 0)) return;  // the pause menu on top. The character keeps the pose
-    if (sitting) Sit(player, animation);
-    if (framesToSettle) framesToSettle--;
-    else if (!animate) return;
+    if (session.sitting) Sit(player, animation);
+    if (session.framesToSettle) session.framesToSettle--;
+    else if (!session.animate) return;
     // The character stands in a scene of its own, but foot placement still lowers it to fit the ground in the world, such as a slope.
     const bool saved = useFootPlacement;
     useFootPlacement = false;
@@ -942,8 +945,8 @@ static void __fastcall OnAnimate(void* player, void*, Animation* animation, floa
 
 // RaceSexMenu::UpdatePlayerBody, which builds a new body for a new sex, race, preset or face, -> NiUpdatePlayer3D.
 static void __fastcall OnNewBody(RaceSexMenu* menu) {
-    framesToSettle = kFramesToSettle;
-    seated = 0;
+    session.framesToSettle = kFramesToSettle;
+    session.seated = 0;
     UpdatePlayer3D(menu);
 }
 
@@ -956,15 +959,15 @@ static void HookAnimation() {
     BYTE* call = (BYTE*)0x007FE545;
     if (*call == 0xE8) Write(call + 1, (DWORD)&OnAnimate - (DWORD)(call + 5));
     else Log("the setting for the animation has no effect: the game code is not as expected");
-    animate = ReadSetting("bAnimate", 1) != 0;
-    framesToSettle = kFramesToSettle;
+    session.animate = ReadSetting("bAnimate", 1) != 0;
+    session.framesToSettle = kFramesToSettle;
 }
 
 // Camera mode hides the panel and has a camera of its own. Its end brings back the view from before.
 // shortcut: the free camera only works in the world, give it to the camera of the studio if the birth in Vault 101 needs it.
 static void SetCameraMode(RaceSexMenu* menu, bool on) {
     static struct { float start[3], end[3], zoomTarget, zoom, rotate[3][3]; } before;
-    cameraMode = on;
+    session.cameraMode = on;
     SetFloat(menu->root, kUser3, on, true);
     if (on) {
         memcpy(before.start, menu->start, sizeof before.start);
@@ -973,7 +976,7 @@ static void SetCameraMode(RaceSexMenu* menu, bool on) {
         before.zoomTarget = menu->zoomTarget;
         before.zoom = menu->zoom;
         const float *place = menu->scene->translate, width = place[1] * kLens;
-        freeView = {width, width, 0, -place[2] - (sitting ? kSitDrop : 0), 0};  // without the panel, the character stands in the middle
+        session.freeView = {width, width, 0, -place[2] - (session.sitting ? kSitDrop : 0), 0};  // without the panel, the character stands in the middle
         return;
     }
     memcpy(menu->start, before.start, sizeof before.start);
@@ -995,20 +998,20 @@ static void MoveCamera() {
     lastX = x;
     lastY = y;
     last = now;
-    if (!cameraMode || !IsTopMenuID(kRaceMenu)) return;
+    if (!session.cameraMode || !IsTopMenuID(kRaceMenu)) return;
     void* controls = GetControls(theGame);
-    if (GetMouseButton(controls, 1, 0)) freeView.Move(moveX, moveY);
-    else if (GetMouseButton(controls, 0, 0)) freeView.pitch += moveY * 0.006f;
-    if (const int wheel = GetMouseWheel(mouse)) freeView.Zoom(wheel > 0 ? 1.0f : -1.0f);
+    if (GetMouseButton(controls, 1, 0)) session.freeView.Move(moveX, moveY);
+    else if (GetMouseButton(controls, 0, 0)) session.freeView.pitch += moveY * 0.006f;
+    if (const int wheel = GetMouseWheel(mouse)) session.freeView.Zoom(wheel > 0 ? 1.0f : -1.0f);
     if (HasController()) {
         const auto stick = [&](int axis) {
             const int value = GetStick(controls, 0, axis);
             return abs(value) > 8689 ? (value - (value > 0 ? 8689 : -8689)) / 24079.0f * seconds : 0;  // the game ignores the same range
         };
-        freeView.Move(stick(7) * 640, -stick(8) * 640);
-        freeView.pitch -= stick(10) * 1.5f;
+        session.freeView.Move(stick(7) * 640, -stick(8) * 640);
+        session.freeView.pitch -= stick(10) * 1.5f;
     }
-    freeView.halfWidth += (freeView.wantedWidth - freeView.halfWidth) * min(seconds * 12, 1);
+    session.freeView.halfWidth += (session.freeView.wantedWidth - session.freeView.halfWidth) * min(seconds * 12, 1);
 }
 
 // lStewieAl's Tweaks pans the view here with the right mouse button (or Y). Undoes that: only camera mode moves the view, with its own camera.
@@ -1037,9 +1040,6 @@ static void HookPanning() {
     Write(call + 1, (DWORD)&OnUpdate - (DWORD)(call + 5));
 }
 
-// What the reset controls go back to: the character when the menu opened, or after the last new sex, race or preset.
-static Start start;
-static Tile* resetAll;
 static History history;
 
 static int CurrentList(RaceSexMenu* menu) { return (int)GetFloat(menu->root, kUser0); }
@@ -1057,16 +1057,16 @@ static void SaveStartValues(RaceSexMenu* menu) {
 }
 
 static void SaveStart(RaceSexMenu* menu) {
-    start.valid = true;
-    SaveFace(start.face, GetFace(menu->npc));
-    start.hairColor = menu->npc->hairColor;
+    session.start.valid = true;
+    SaveFace(session.start.face, GetFace(menu->npc));
+    session.start.hairColor = menu->npc->hairColor;
     SaveStartValues(menu);
 }
 
 // SliderRelease -> TESNPC::CopyHeadData: a new preset, also after a new sex or race. The sliders follow later in the same frame.
 static void __fastcall OnCopyHeadData(void* npc, void*, void* preset) {
     CopyHeadData(npc, preset);
-    start.valid = false;
+    session.start.valid = false;
 }
 
 static void SetHairColor(RaceSexMenu* menu, DWORD color) {
@@ -1095,11 +1095,11 @@ static void UpdateFace(RaceSexMenu* menu) {
 // Resets the highlighted slider. Preset and Age are left alone: the game does not know their value when the menu opens.
 static void ResetSlider(RaceSexMenu* menu) {
     const int list = CurrentList(menu);
-    if (list >= 20 || !start.valid || menu->active) return;
+    if (list >= 20 || !session.start.valid || menu->active) return;
     for (OptionNode* node = menu->lists[list]->head; node; node = node->next) {
         Option* option = node->option;
         if (!GetFloat(option->tile, kUser7)) continue;
-        if (option->type == kHairPreset) SetHairColor(menu, start.hairColor);
+        if (option->type == kHairPreset) SetHairColor(menu, session.start.hairColor);
         else if (option->type >= kRed && option->type <= kTone && SetValue(option, (int)GetFloat(option->tile, kUser8))) {
             menu->active = option;
             SliderRelease(menu);
@@ -1111,17 +1111,17 @@ static void ResetSlider(RaceSexMenu* menu) {
 
 static void __cdecl OnResetAllAnswer() {
     RaceSexMenu* menu = theMenu;
-    if (GetMessageButton() != 1 || !menu || !start.valid || menu->active) return;
-    RestoreFace(start.face, GetFace(menu->npc));
+    if (GetMessageButton() != 1 || !menu || !session.start.valid || menu->active) return;
+    RestoreFace(session.start.face, GetFace(menu->npc));
     UpdateFace(menu);
-    SetHairColor(menu, start.hairColor);
+    SetHairColor(menu, session.start.hairColor);
 }
 
 // Compares the character with the last frame, so undo also knows the changes that other plugins make.
 static void TrackChanges(RaceSexMenu* menu) {
     static Step now;
     memset(&now, 0, sizeof now);
-    now.start = start;
+    now.start = session.start;
     Look& look = now.look;
     SaveFace(look.face, GetFace(menu->npc));
     look.hairColor = menu->npc->hairColor;
@@ -1161,10 +1161,10 @@ static void Undo(RaceSexMenu* menu) {
     if (GetRace(menu->npc) != look.race) ClickOption(menu, 1, kRace, look.race);
 
     // The start values of the sliders come from the start face.
-    start = step.start;
-    RestoreFace(start.face, GetFace(menu->npc));
+    session.start = step.start;
+    RestoreFace(session.start.face, GetFace(menu->npc));
     SyncSliders(menu);
-    SetHairColorSliders(menu, start.hairColor);
+    SetHairColorSliders(menu, session.start.hairColor);
     SaveStartValues(menu);
 
     RestoreFace(look.face, GetFace(menu->npc));
@@ -1230,31 +1230,27 @@ static void KeepStudio() {
 }
 
 static void __fastcall OnCreateLists(RaceSexMenu* menu, void*, int context) {
+    session = {};
+    memset(&history, 0, sizeof history);
     KeepStudio();
     FitScreen();
     LimitZoom();
     HookAnimation();
     HookPanning();
     HookPauseEffect();
-    guiScale = min(max(ReadSetting("iGuiScale", 80), 60), 100) / 100.0f;
-    SetFloat(menu->root, kUser9, guiScale, true);  // the layout uses it to fill the screen
+    session.guiScale = min(max(ReadSetting("iGuiScale", 80), 60), 100) / 100.0f;
+    SetFloat(menu->root, kUser9, session.guiScale, true);  // the layout uses it to fill the screen
     ScaleMenu(menu);
     CreateLists(menu, context);
-    start.valid = history.ready = history.merge = false;
-    history.count = 0;
     Option* option = AddOption(menu->lists[2], "Reset all sliders", kResetAll);
-    resetAll = option ? option->tile : 0;
+    session.resetAll = option ? option->tile : 0;
     AddMoreSliders(menu);
-    cameraReady = cameraMode = false;
-    chair = 0;
-    failedPictures = 0;
-    view = context < 2;  // the barber and surgeon start with a face list
-    placedHeight = -1;
+    session.view = context < 2;  // the barber and surgeon start with a face list
     PlaceCharacter(menu);
     menu->zoom = menu->zoomTarget = ViewZoom();
-    atBirth = IsAtBirth();
-    if (atBirth) Log("birth in Vault 101: keeps the studio");
-    SetFloat(menu->root, kUser7, atBirth ? -1 : (float)context, true);
+    session.atBirth = IsAtBirth();
+    if (session.atBirth) Log("birth in Vault 101: keeps the studio");
+    SetFloat(menu->root, kUser7, session.atBirth ? -1 : (float)context, true);
 }
 
 // Opens the next visible tab in one direction. Returns false if there is none.
@@ -1276,30 +1272,30 @@ static bool ChangeTab(RaceSexMenu* menu, int step) {
     return false;
 }
 
-static bool HasBarButtons(RaceSexMenu* menu) { return !atBirth && CurrentList(menu) < 20; }  // like in bar_button.xml
+static bool HasBarButtons(RaceSexMenu* menu) { return !session.atBirth && CurrentList(menu) < 20; }  // like in bar_button.xml
 
 static void __fastcall OnClick(RaceSexMenu* menu, void*, int id, Tile* tile) {
     if (id == kCameraID) {
-        if (HasBarButtons(menu) && menu->scene && !menu->active) SetCameraMode(menu, !cameraMode);
+        if (HasBarButtons(menu) && menu->scene && !menu->active) SetCameraMode(menu, !session.cameraMode);
     } else if (id == kLightID) {
         if (HasBarButtons(menu)) lampLevel = (lampLevel + 1) % ARRAYSIZE(kLampStrength);
-    } else if (cameraMode && id != kGrabID) return;  // a key for something on the hidden panel
+    } else if (session.cameraMode && id != kGrabID) return;  // a key for something on the hidden panel
     else if (tile && id >= kFirstTabID && id < kFirstTabID + kNumTabs) SetActiveList(menu, (int)GetFloat(tile, kUser0));
     else if (id == kResetID) ResetSlider(menu);
     else if (id == kUndoID) Undo(menu);
-    else if (tile && tile == resetAll)
+    else if (tile && tile == session.resetAll)
         ShowMessageBox("Set all sliders back to their start values?", 0, 0, OnResetAllAnswer, 0, 0x12, 0, 0,
                        textNo, textYes, 0);  // the same call as for Randomize, where Yes is button 1
     else {
         const bool load = CurrentList(menu) == 0x60 && (id < 0 || id > 5);  // a preset in the list of Character Preset Menu
         DoClick(menu, id, tile);
-        if (load) start.valid = false;
+        if (load) session.start.valid = false;
     }
 }
 
 // The game compares the mouse, in screen units, with the width of a tile, in menu units.
 static void __fastcall OnDrag(RaceSexMenu* menu, void*, int id, Tile* tile) {
-    const float x = GetMouseX(GetInterface()), from = menu->dragX, scaled = x - (x - from) / guiScale;
+    const float x = GetMouseX(GetInterface()), from = menu->dragX, scaled = x - (x - from) / session.guiScale;
     menu->dragX = scaled;
     DoStillDown(menu, id, tile);
     if (menu->dragX == scaled) menu->dragX = from;  // a slider measures from the start of the drag, rotation sets a new start
@@ -1307,7 +1303,7 @@ static void __fastcall OnDrag(RaceSexMenu* menu, void*, int id, Tile* tile) {
 
 static bool __fastcall OnGamepad(RaceSexMenu* menu, void*, int button, float value) {
     const bool top = IsTopMenuID(kRaceMenu);
-    if (top && (button == kStart || (cameraMode && button == kB))) {
+    if (top && (button == kStart || (session.cameraMode && button == kB))) {
         OnClick(menu, 0, kCameraID, 0);
         return true;
     }
@@ -1315,8 +1311,8 @@ static bool __fastcall OnGamepad(RaceSexMenu* menu, void*, int button, float val
         OnClick(menu, 0, kLightID, 0);
         return true;
     }
-    if (top && cameraMode && button && button != -1) {  // the hidden panel must not react. 0 and -1 are no buttons
-        if (button == kLT || button == kRT) freeView.Zoom(button == kRT ? 1.0f : -1.0f);
+    if (top && session.cameraMode && button && button != -1) {  // the hidden panel must not react. 0 and -1 are no buttons
+        if (button == kLT || button == kRT) session.freeView.Zoom(button == kRT ? 1.0f : -1.0f);
         return true;
     }
     // After the last tab, RT does what it does in the original menu: it asks if the character is done.
@@ -1336,7 +1332,7 @@ static void ShowText(RaceSexMenu* menu, int trait, const char* text) {
 
 static void __fastcall OnIdle(RaceSexMenu* menu, void*) {
     if (!menu->active) {
-        if (!start.valid) SaveStart(menu);
+        if (!session.start.valid) SaveStart(menu);
         TrackChanges(menu);
     }
     ScaleMenu(menu);
@@ -1354,14 +1350,14 @@ static void __fastcall OnIdle(RaceSexMenu* menu, void*) {
     if (list && list < 20 && TabList(list) == list) SetFloat(menu->back, kVisible, 0, true);
     SetFloat(menu->root, kUser8, GetSex(menu->npc) == 1 ? 1.0f : 0.0f, true);
     char hint[200];
-    WriteHint(hint, list, HasController(), cameraMode);
+    WriteHint(hint, list, HasController(), session.cameraMode);
     ShowText(menu, kUser6, hint);
-    ShowText(menu, kUser5, CameraButton(HasController(), cameraMode));
+    ShowText(menu, kUser5, CameraButton(HasController(), session.cameraMode));
     ShowText(menu, kUser4, HasController() ? "Y: LIGHT" : "L: LIGHT");
     MoveCamera();
     DoIdle(menu);
     UpdateView(menu, list);
-    idleThread = GetCurrentThreadId();
+    session.idleThread = GetCurrentThreadId();
 }
 
 // The mouse half of the screen split in the original ISTV shader: while the race menu (0x40C) is open, FORenderedMenu::Pick
