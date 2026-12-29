@@ -664,9 +664,9 @@ static void UpdateLamp(const float place[3], const float rotate[3][3]) {
     else AddLight(world, lamp, true);
 }
 
-// Spike: puts the character in the world and draws the world as seen by a camera in front of it. In the menu the character turns in front of a
+// Puts the character in the world and draws the world as seen by a camera in front of it. In the menu the character turns in front of a
 // fixed camera. Here the whole studio turns the other way, so the character keeps its direction and the camera goes around it.
-// shortcut: the camera goes through walls and the ground, handle that if the in-world view is kept.
+// The camera goes through walls and the ground. That is accepted, so there is no check for it.
 static void DrawWorld(RaceSexMenu* menu) {
     inWorld = false;
     if (atBirth) return;
