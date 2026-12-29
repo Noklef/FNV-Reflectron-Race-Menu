@@ -901,6 +901,7 @@ static int ReadSetting(const char* name, int standard) {  // written by MCM
 static void HookAnimation() {
     BYTE* call = (BYTE*)0x007FE545;
     if (*call == 0xE8) Write(call + 1, (DWORD)&OnAnimate - (DWORD)(call + 5));
+    else Log("the setting for the animation has no effect: the game code is not as expected");
     animate = ReadSetting("bAnimate", 1) != 0;
     framesToSettle = kFramesToSettle;
 }
@@ -976,7 +977,8 @@ static bool __fastcall OnUpdate(void* rendered) {
 static void HookPanning() {
     BYTE* call = (BYTE*)0x007FE4EA;  // the first call of FORenderedMenuRaceSex::OnIdle
     const DWORD target = (DWORD)(call + 5) + *(DWORD*)(call + 1);
-    if (*call != 0xE8 || previousUpdate) return;  // once only, or two plugins that chain here call each other forever
+    if (previousUpdate) return;  // once only, or two plugins that chain here call each other forever
+    if (*call != 0xE8) return Log("another mod can still move the view with the right mouse button: the game code is not as expected");
     *(DWORD*)&previousUpdate = target;
     Write(call + 1, (DWORD)&OnUpdate - (DWORD)(call + 5));
 }
