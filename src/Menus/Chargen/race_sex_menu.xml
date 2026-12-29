@@ -65,7 +65,7 @@
 			<height> <copy src="parent()" trait="height"/> </height>
 
 			<_top_bound> 50 </_top_bound>
-			<_bot_bound> <copy src="me()" trait="height"/> <sub> 62 </sub> </_bot_bound>
+			<_bot_bound> <copy src="me()" trait="height"/> <sub> 86 </sub> </_bot_bound>	<!-- leaves room for the arrow above the line of the buttons -->
 			<!-- centers the category bar on the screen -->
 			<_tab_start>
 				<copy src="io()" trait="_width"/>
@@ -321,7 +321,7 @@
 				<x> <copy src="sibling(RSM_scroll_up_target)" trait="x"/> </x>
 				<y>
 					<copy src="parent()" trait="_bot_bound"/>
-					<add> 24 </add>
+					<add> 8 </add>
 				</y>
 				<width> <copy src="child(RSM_scroll_down)" trait="filewidth"/> </width>
 				<height> <copy src="child(RSM_scroll_down)" trait="fileheight"/> </height>
