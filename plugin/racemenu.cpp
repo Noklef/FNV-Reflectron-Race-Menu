@@ -85,6 +85,13 @@ struct FreeView {
     }
 };
 
+// The rotation of a camera that looks from one point at another. Columns: forward, up, right. Not for straight up or down.
+static void LookAt(const float from[3], const float to[3], float (&rotate)[3][3]) {
+    const float x = to[0] - from[0], y = to[1] - from[1], z = to[2] - from[2], flat = sqrtf(x * x + y * y), length = sqrtf(flat * flat + z * z);
+    const float result[3][3] = {{x / length, -x * z / flat / length, y / flat}, {y / length, -y * z / flat / length, -x / flat}, {z / length, flat / length, 0}};
+    memcpy(rotate, result, sizeof rotate);
+}
+
 // The opposite of a turn around the vertical axis. The turn can also contain the width of the body. Returns false if there is no turn to read.
 static bool TurnBack(const float turn[3][3], float (&back)[3][3]) {
     const float size = sqrtf(turn[0][0] * turn[0][0] + turn[1][0] * turn[1][0]);
@@ -326,6 +333,12 @@ int main() {
     WriteHint(hint, 0x60, false, false);
     Check(!strcmp(hint, "Enter: select  |  Drag: rotate  |  Wheel: zoom"), "hint, presets");
     Check(!strcmp(CameraButton(false, false), "C: CAMERA") && !strcmp(CameraButton(true, true), "Start: BACK"), "camera button");
+    const float eye[3] = {10, 20, 30}, ahead[3] = {10, 50, 30}, below[3] = {50, 20, 0};
+    float seen[3][3];
+    LookAt(eye, ahead, seen);
+    Check(seen[1][0] == 1 && seen[2][1] == 1 && seen[0][2] == 1, "look north");  // forward, up, right
+    LookAt(eye, below, seen);
+    Check(fabsf(seen[0][0] - 0.8f) < 1e-5f && fabsf(seen[2][0] + 0.6f) < 1e-5f && fabsf(seen[0][1] - 0.6f) < 1e-5f && fabsf(seen[2][1] - 0.8f) < 1e-5f && seen[1][2] == -1, "look east and down");
     puts("selftest ok");
 }
 #else
@@ -520,7 +533,11 @@ static bool IsAtBed(const float place[3]) {
 static bool atBirth;
 
 // Spike: what is behind the character there. L goes to the next one, to compare them.
-static const struct { const char* name; float room; bool lines; } kBackdrops[] = {{"ROOM", 0.75f, false}, {"DARK ROOM", 0.4f, false}, {"LINES", 0, true}, {"PLAIN", 0, false}};
+static const float kDelivery[3] = {-5275.89f, -7148.17f, 7541.54f};  // the floor below CG00PlayerStartMarker. The cameras are relative to it
+static const float kRoomLens = 0.9f, kRoomLight = 0.75f;
+static const struct { const char* name; bool room, lines; float from[3], to[3]; } kBackdrops[] = {
+    {"VIEW 1", true, false, {-250, 215, 150}, {20, -90, 95}}, {"VIEW 2", true, false, {250, 215, 150}, {-20, -110, 100}},
+    {"VIEW 3", true, false, {0, 235, 235}, {0, -110, 60}}, {"LINES", false, true}, {"PLAIN"}};
 static int backdrop;
 static bool roomReady;  // the picture of the room is ready
 
@@ -639,22 +656,56 @@ static void UpdateLamp(const float place[3], const float rotate[3][3]) {
     else AddLight(world, lamp, true);
 }
 
+// Draws the world as seen by the camera of the game at another place, and puts the camera back. The lens is half the width of the picture at distance 1.
+static void DrawFrom(Camera* camera, const float rotate[3][3], const float place[3], float lens) {
+    float gameRotate[3][3], gamePlace[3];
+    memcpy(gameRotate, camera->rotate, sizeof gameRotate);
+    memcpy(gamePlace, camera->translate, sizeof gamePlace);
+    const Frustum gameFrustum = camera->frustum;
+    Frustum frustum = gameFrustum;
+    for (float* side : {&frustum.left, &frustum.right, &frustum.top, &frustum.bottom}) *side *= lens / gameFrustum.right;
+    SetFrustum(camera, &frustum);
+    memcpy(camera->rotate, rotate, sizeof gameRotate);
+    memcpy(camera->translate, place, sizeof gamePlace);
+    UpdateCameraMatrix(camera);
+    // Main::OnIdle has hidden what the camera of the game does not see, such as the road behind the player. It does this again in the next frame.
+    void* world = *(void**)0x011DEA10;
+    ResetVisibility(world, true, true);
+    UpdateOcclusion(GetSceneNode(0), camera);
+    UpdateVisibility(world, camera);
+    Object* arms = GetPlayer3D(*(void**)0x011DEA3C, true);
+    const bool hidden = !arms || IsHidden(arms);
+    if (!hidden) SetHidden(arms, true);
+
+    drawing = true;
+    DrawWorldPicture(*(void**)0x011DEA0C);
+    drawing = false;
+
+    if (!hidden) SetHidden(arms, false);
+    memcpy(camera->rotate, gameRotate, sizeof gameRotate);
+    memcpy(camera->translate, gamePlace, sizeof gamePlace);
+    SetFrustum(camera, &gameFrustum);
+    UpdateCameraMatrix(camera);
+}
+
 // Spike: puts the character in the world and draws the world as seen by a camera in front of it. In the menu the character turns in front of a
 // fixed camera. Here the whole studio turns the other way, so the character keeps its direction and the camera goes around it.
 // shortcut: the camera goes through walls and the ground, handle that if the in-world view is kept.
 static void DrawWorld(RaceSexMenu* menu) {
     inWorld = roomReady = false;
-    if (atBirth) {  // the room as the newborn sees it. PaintRoom puts it behind the character
-        if (!kBackdrops[backdrop].room) return;
-        drawing = true;
-        DrawWorldPicture(*(void**)0x011DEA0C);
-        drawing = false;
+    BYTE* graph = *(BYTE**)0x011DEB7C;  // the scene graph of the world
+    Camera* camera = graph ? *(Camera**)(graph + 0xAC) : 0;
+    if (atBirth) {  // PaintRoom puts the picture behind the character
+        const auto& shot = kBackdrops[backdrop];
+        if (!camera || !shot.room) return;
+        float look[3][3], from[3];
+        LookAt(shot.from, shot.to, look);
+        for (int i = 0; i < 3; i++) from[i] = kDelivery[i] + shot.from[i];
+        DrawFrom(camera, look, from, kRoomLens);
         roomReady = true;
         return;
     }
     RenderedMenu* rendered = GetRenderedMenu(GetInterface());
-    BYTE* graph = *(BYTE**)0x011DEB7C;  // the scene graph of the world
-    Camera* camera = graph ? *(Camera**)(graph + 0xAC) : 0;
     if (!camera || !menu->scene || !rendered || rendered->scene != menu->scene || !rendered->worldParent) return;
     float back[3][3], turn[3][3], rotate[3][3];
     if (!TurnBack(menu->scene->rotate, back)) return;
@@ -662,12 +713,10 @@ static void DrawWorld(RaceSexMenu* menu) {
     const bool moved = Parent(menu->scene) != rendered->worldParent;
     if (moved) Attach(rendered->worldParent, menu->scene);
     void* player = *(void**)0x011DEA3C;
-    float studio[3], studioRotate[3][3], cameraRotate[3][3], cameraPlace[3], place[3];
+    float studio[3], studioRotate[3][3], cameraPlace[3], place[3];
     for (int i = 0; i < 3; i++) place[i] = rendered->worldPlace[i] + (sitting ? kSeat[i] : 0);
     memcpy(studio, menu->scene->translate, sizeof studio);  // zoom, panning and turning keep working with these two
     memcpy(studioRotate, menu->scene->rotate, sizeof studioRotate);
-    memcpy(cameraRotate, camera->rotate, sizeof cameraRotate);
-    memcpy(cameraPlace, camera->translate, sizeof cameraPlace);
 
     memcpy(menu->scene->translate, place, sizeof studio);
     Multiply(turn, studioRotate, rotate);
@@ -683,42 +732,19 @@ static void DrawWorld(RaceSexMenu* menu) {
     UpdateLamp(place, rendered->worldRotate);
     QueueLighting(GetSceneNode(0), GetPlayer3D(player, false), false);
     ProcessLighting(GetSceneNode(0));
-    const Frustum gameFrustum = camera->frustum;
-    const float lens = WorldLens(cameraMode ? freeView.halfWidth : studio[1] * kLens, gameFrustum.right), size = lens / gameFrustum.right;
-    Frustum frustum = gameFrustum;
-    for (float* side : {&frustum.left, &frustum.right, &frustum.top, &frustum.bottom}) *side *= size;
-    SetFrustum(camera, &frustum);
+    const float lens = WorldLens(cameraMode ? freeView.halfWidth : studio[1] * kLens, camera->frustum.right);
     if (cameraMode) {
         float look[3][3];
         freeView.Limit(lens);
-        freeView.Place(turn, place, lens, look, camera->translate);
+        freeView.Place(turn, place, lens, look, cameraPlace);
         memcpy(turn, look, sizeof turn);
     } else {
         if (sitting) place[2] -= kSitDrop;
-        PlaceCamera(studio, turn, place, lens, camera->translate);
+        PlaceCamera(studio, turn, place, lens, cameraPlace);
     }
     static const float north[3][3] = {{0, 0, 1}, {1, 0, 0}, {0, 1, 0}};  // columns: forward, up, right
     Multiply(turn, north, rotate);
-    memcpy(camera->rotate, rotate, sizeof rotate);
-    UpdateCameraMatrix(camera);
-    // Main::OnIdle has hidden what the camera of the game does not see, such as the road behind the player. It does this again in the next frame.
-    void* world = *(void**)0x011DEA10;
-    ResetVisibility(world, true, true);
-    UpdateOcclusion(GetSceneNode(0), camera);
-    UpdateVisibility(world, camera);
-    Object* arms = GetPlayer3D(player, true);
-    const bool hidden = !arms || IsHidden(arms);
-    if (!hidden) SetHidden(arms, true);
-
-    drawing = true;
-    DrawWorldPicture(*(void**)0x011DEA0C);
-    drawing = false;
-
-    if (!hidden) SetHidden(arms, false);
-    memcpy(camera->rotate, cameraRotate, sizeof cameraRotate);
-    memcpy(camera->translate, cameraPlace, sizeof cameraPlace);
-    SetFrustum(camera, &gameFrustum);
-    UpdateCameraMatrix(camera);
+    DrawFrom(camera, rotate, cameraPlace, lens);
     memcpy(menu->scene->translate, studio, sizeof studio);
     memcpy(menu->scene->rotate, studioRotate, sizeof studioRotate);
     inWorld = true;
@@ -762,7 +788,7 @@ static void __fastcall OnSwap(void* main) {
 }
 
 // Fills the picture of the studio with the room, blurred and darkened. The blur is the average of many copies, each a little shifted.
-static HRESULT PaintRoom(IDirect3DDevice9* device, IDirect3DTexture9* room, float light) {
+static HRESULT PaintRoom(IDirect3DDevice9* device, IDirect3DTexture9* room) {
     IDirect3DSurface9* target = 0;
     IDirect3DStateBlock9* before = 0;
     D3DSURFACE_DESC size = {};
@@ -800,10 +826,10 @@ static HRESULT PaintRoom(IDirect3DDevice9* device, IDirect3DTexture9* room, floa
     };
     const int kCopies = 24;
     for (int i = 0; i < kCopies && SUCCEEDED(result); i++) {  // the shifts are a spiral. A share of 1/2, 1/3, ... for each next copy gives all the same weight
-        const float reach = 0.012f * sqrtf((float)i / kCopies), angle = i * 2.399963f;
+        const float reach = 0.006f * sqrtf((float)i / kCopies), angle = i * 2.399963f;
         result = fill(reach * cosf(angle), reach * sinf(angle) * 16 / 9, D3DCOLOR_ARGB((255 + i / 2) / (i + 1), 255, 255, 255));
     }
-    if (SUCCEEDED(result)) result = fill(0, 0, D3DCOLOR_ARGB((int)(255 * (1 - light)), 0, 0, 0));
+    if (SUCCEEDED(result)) result = fill(0, 0, D3DCOLOR_ARGB((int)(255 * (1 - kRoomLight)), 0, 0, 0));
     before->Apply();
     before->Release();
     return result;
@@ -815,7 +841,7 @@ static bool __cdecl OnStartStudio(int clear, void* target) {
     IDirect3DTexture9* room = started && atBirth && roomReady && kBackdrops[backdrop].room ? GetTexture(*(BYTE**)0x011DED3C) : 0;
     IDirect3DDevice9* device;
     if (!room || FAILED(room->GetDevice(&device))) return started;
-    const HRESULT result = PaintRoom(device, room, kBackdrops[backdrop].room);
+    const HRESULT result = PaintRoom(device, room);
     device->Release();
     static HRESULT logged = S_FALSE;
     if (result != logged) {
