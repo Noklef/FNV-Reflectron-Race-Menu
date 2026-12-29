@@ -341,13 +341,39 @@ int main() {
     puts("selftest ok");
 }
 #else
-struct Object { BYTE pad00[0x34]; float rotate[3][3], translate[3], scale; };  // NiAVObject, relative to its parent
+struct Object {  // NiAVObject. A place in the scene
+    void** vtable;
+    LONG owners;
+    BYTE pad08[0x18 - 0x08];
+    Object* parent;                          // 0x18
+    BYTE pad1C[0x34 - 0x1C];
+    float rotate[3][3], translate[3], scale; // 0x34, relative to the parent
+    float worldRotate[3][3], worldTranslate[3];
+};
 struct Frustum { float left, right, top, bottom, nearPlane, farPlane; bool ortho; };
 struct Camera { BYTE pad00[0x68]; float rotate[3][3], translate[3]; BYTE pad98[0xDC - 0x98]; Frustum frustum; };  // rotate and translate are in the world
-struct RenderedMenu { BYTE pad00[0x100]; Object* scene; Camera* camera; Object* lights; void** worldParent; float worldPlace[3], worldRotate[3][3]; };  // the last three: where the character was
+struct RenderedMenu { BYTE pad00[0x100]; Object* scene; Camera* camera; Object *lights, *worldParent; float worldPlace[3], worldRotate[3][3]; };  // the last three: where the character was
 struct Light { BYTE pad00[4]; LONG owners; BYTE pad08[0x58 - 0x08]; float place[3]; BYTE pad64[0xC4 - 0x64]; float strength, ambient[3], colour[3], radius; };  // NiPointLight
 struct Setting { void* vtable; float value; const char* name; };
 struct FormList { void* form; FormList* next; };
+struct SceneGraph { BYTE pad00[0xAC]; Camera* camera; };
+struct Animation { BYTE pad00[0x128]; void* loadingIdle; };
+struct Reference {  // TESObjectREFR, a person or thing in the world
+    BYTE pad00[4], type, pad05[3];
+    DWORD flags;            // 0x08
+    BYTE pad0C[0x24 - 0x0C];
+    float turn[3], place[3], scale;  // 0x24, 0x30. turn[2] is the heading
+    void* room;             // 0x40
+};
+struct Npc {  // TESNPC
+    BYTE pad000[0x1B8];
+    void* hair;             // 0x1B8
+    float hairLength;
+    void* eyes;             // 0x1C0
+    BYTE pad1C4[0x1D8 - 0x1C4];
+    DWORD hairColor;        // 0x1D8
+    FormList headParts;     // 0x1DC
+};
 struct RaceSexMenu {
     void** vtable;
     Tile* root;
@@ -363,11 +389,14 @@ struct RaceSexMenu {
     Option* active;         // 0xC4, the slider that the mouse moves, or the one for SliderRelease
     float zoomTarget, zoomSpeed, zoom;  // 0xC8
     Object* scene;          // 0xD4, holds the character and its lights
-    void* npc;              // 0xD8
+    Npc* npc;               // 0xD8
     BYTE padDC[0x120 - 0xDC];
     int lastList;           // 0x120, the list where the next button is DONE
 };
 static_assert(offsetof(Light, place) == 0x58 && offsetof(Light, strength) == 0xC4 && offsetof(Light, radius) == 0xE0, "layout");
+static_assert(offsetof(Object, parent) == 0x18 && offsetof(Object, rotate) == 0x34 && offsetof(Object, worldTranslate) == 0x8C, "layout");
+static_assert(offsetof(Reference, turn) == 0x24 && offsetof(Reference, place) == 0x30 && offsetof(Reference, room) == 0x40, "layout");
+static_assert(offsetof(Npc, hair) == 0x1B8 && offsetof(Npc, eyes) == 0x1C0 && offsetof(Npc, hairColor) == 0x1D8 && offsetof(Npc, headParts) == 0x1DC, "layout");
 static_assert(offsetof(Camera, frustum) == 0xDC && offsetof(RenderedMenu, worldPlace) == 0x110, "layout");
 static_assert(offsetof(RaceSexMenu, back) == 0x88 && offsetof(RaceSexMenu, start) == 0xA0 && offsetof(RaceSexMenu, dragX) == 0xB8 && offsetof(RaceSexMenu, active) == 0xC4 && offsetof(Object, scale) == 0x64 && offsetof(RaceSexMenu, npc) == 0xD8 && offsetof(RaceSexMenu, lastList) == 0x120, "layout");
 
@@ -375,6 +404,7 @@ enum { kY = 0xFA2, kID = 0xFAA, kVisible = 0xFA3, kString = 0xFC4, kHeight = 0xF
 enum { kFirstTabID = 200, kNumTabs = 9, kGrabID = 1, kResetID = 210, kUndoID = 211, kCameraID = 212, kLightID = 213 };
 enum { kMale = 21, kFemale = 22, kRace = 23, kPreset = 24, kAge = 26, kHairPreset = 29, kRed = 30, kBlue = 32, kShape = 34, kTone = 35, kResetAll = 36 };  // option types. The last one is ours
 enum { kRight = 3, kLeft = 4, kStart = 5, kBack = 6, kB = 10, kX = 11, kYButton = 12, kLT = 13, kRT = 14 };  // the game sends Shift + Left / Right as LT / RT
+enum { kPauseMenu = 0x3F5, kRaceMenu = 0x40C };  // menu numbers
 enum { kFramesToSettle = 10 };
 enum { kDoClick = 3, kDoStillDown = 8, kDoIdle = 11, kDoGamepad = 14 };  // vtable slots
 
@@ -432,12 +462,12 @@ static const auto CopyHeadData = (void(__thiscall*)(void*, void*))0x00603790;
 static const auto ShowMessageBox = (bool(__cdecl*)(const char*, int, int, void(__cdecl*)(), int, int, float, float, ...))0x00703E80;
 static const auto GetMessageButton = (char(__cdecl*)())0x00703FA0;
 static const auto DrawWorldPicture = (void(__thiscall*)(void*))0x00871DC0;  // Main::RenderMenuBackground
-static const auto GetSceneNode = (void**(__cdecl*)(int))0x00450B80;  // 0 = the world, 3 = the studio
+static const auto GetSceneNode = (Object*(__cdecl*)(int))0x00450B80;  // 0 = the world, 3 = the studio
 static const auto GetPlayer3D = (Object*(__thiscall*)(void*, bool))0x00950BB0;  // true = first person
 static const auto IsHidden = (bool(__thiscall*)(Object*))0x00456610;
 static const auto SetHidden = (void(__thiscall*)(Object*, bool))0x00450F90;
 static const auto QueueLighting = (void(__thiscall*)(void*, Object*, bool))0x00B5D9F0;
-static const auto GetAnimation = (BYTE*(__thiscall*)(void*, bool))0x00950A60;  // of the player, true = first person
+static const auto GetAnimation = (Animation*(__thiscall*)(void*, bool))0x00950A60;  // of the player, true = first person
 static const auto GetGroup = (WORD(__thiscall*)(void*, int))0x004301B0;        // the animation group that plays in a section
 static const auto PlayGroup = (void*(__thiscall*)(void*, WORD, int, int, int))0x00494740;
 static const auto LoadIdle = (void(__thiscall*)(void*, void*, void*, int))0x00498030;  // Animation::SpecialIdleReplace. The game seats actors with it
@@ -458,14 +488,29 @@ static const auto GetRenderer = (void*(__cdecl*)())0x0043C4B0;
 static const auto BorrowTexture = (BYTE*(__thiscall*)(void*, void*, int, int, int, int))0x00B6E110;
 static const auto ReturnTexture = (void(__thiscall*)(void*, BYTE*))0x00B6DA10;
 static const auto ResetVisibility = (void(__thiscall*)(void*, bool, bool))0x0045BC80;      // TES::ResetAllMultiBoundNodes
-static const auto UpdateOcclusion = (void(__thiscall*)(void**, Camera*))0x00B5AC90;       // of the scene node of the world
+static const auto UpdateOcclusion = (void(__thiscall*)(Object*, Camera*))0x00B5AC90;       // of the scene node of the world
 static const auto UpdateVisibility = (void(__thiscall*)(void*, Camera*))0x0045B070;       // TES::UpdateMultiBoundVisibility
 static void(__thiscall* DrawTiles)(void*, void*, int, BYTE*);
 static void(__thiscall* Swap)(void*);
 static void*(__thiscall* GetPauseEffect)(void*);
 static void(__thiscall* CloseRendered)(RenderedMenu*);
 
+// Variables of the game.
 static RaceSexMenu*& theMenu = *(RaceSexMenu**)0x011DA634;
+static Reference*& thePlayer = *(Reference**)0x011DEA3C;
+static void*& theGame = *(void**)0x011DEA0C;                  // Main
+static void*& theWorld = *(void**)0x011DEA10;                 // TES
+static SceneGraph*& theSceneGraph = *(SceneGraph**)0x011DEB7C;  // of the world
+static BYTE*& theWorldPicture = *(BYTE**)0x011DED3C;          // BSRenderedTexture
+static bool& useFootPlacement = *(bool*)0x01267C34;           // bFootIK:RagdollAnim
+static Setting& sliderMin = *(Setting*)0x011DA6A4;            // fRSMFaceSliderDefaultMin
+static Setting& sliderMax = *(Setting*)0x011DA6DC;            // fRSMFaceSliderDefaultMax
+// Texts in the game language.
+static const char*& textCustom = *(const char**)0x011D352C;
+static const char*& textNo = *(const char**)0x011D3688;
+static const char*& textYes = *(const char**)0x011D34FC;
+static const char*& textDone = *(const char**)0x011DA70C;
+
 static void** const kVtable = (void**)0x01075974;
 static void(__thiscall* DoClick)(RaceSexMenu*, int, Tile*);
 static void(__thiscall* DoStillDown)(RaceSexMenu*, int, Tile*);
@@ -523,17 +568,16 @@ static const float kSeat[3] = {28, 28, 4};                    // from there to t
 static const float kSitDrop = 31.4f;                          // how much lower the head is than that of a standing character
 static bool sitting;
 static void* seated;  // the animation that got the sitting pose
-static BYTE* chair;   // the barber chair in which the character sits, or 0
+static Reference* chair;   // the barber chair in which the character sits, or 0
 
 // The chair of the barber in front of the player, if nobody sits in it.
 // shortcut: only the two barbers of the game with a chair, search the room for one if mods with barber chairs need it.
-static BYTE* FindBarberChair(const float place[3]) {
-    BYTE* player = *(BYTE**)0x011DEA3C;
+static Reference* FindBarberChair(const float place[3]) {
     for (DWORD id : {0x001175DB, 0x06054E81}) {  // Sergio in Freeside, Snowflake in Underworld. TTW always loads Fallout3.esm as 06
-        BYTE* found = (BYTE*)LookupForm(id);
-        if (!found || found[4] != 0x3A || *(DWORD*)(found + 8) & 0x820) continue;  // an object in the world, not deleted or disabled
-        if (*(void**)(found + 0x40) != *(void**)(player + 0x40)) continue;         // the room
-        const float* at = (const float*)(found + 0x30);
+        Reference* found = (Reference*)LookupForm(id);
+        if (!found || found->type != 0x3A || found->flags & 0x820) continue;  // an object in the world, not deleted or disabled
+        if (found->room != thePlayer->room) continue;
+        const float* at = found->place;
         const float x = at[0] - place[0], y = at[1] - place[1], z = at[2] - place[2];
         if (x * x + y * y + z * z < 300 * 300 && HasFreeSeat(found, true)) return found;
     }
@@ -557,7 +601,7 @@ static float ViewZoom() { return view ? kBodyZoom : kFaceZoom; }
 
 // Sets where the character stands. Returns false if its height did not change, because lStewieAl's Tweaks pans the view with the same values.
 static bool PlaceCharacter(RaceSexMenu* menu) {
-    const float height = GetActorHeight(*(void**)0x011DEA3C);  // the player
+    const float height = GetActorHeight(thePlayer);
     if (height == placedHeight) return false;
     placedHeight = height;
     const float scale = height > 0 ? height / kBodyHeight : 1;
@@ -630,9 +674,8 @@ static void UpdateView(RaceSexMenu* menu, int list) {
     Update(rendered->lights);
 }
 
-static void*& Parent(Object* object) { return *(void**)((BYTE*)object + 0x18); }
 // NiNode::AttachChild, which also takes the child away from its old parent.
-static void Attach(void** parent, Object* child) { (*(void(__thiscall***)(void*, Object*, bool))parent)[0x37](parent, child, true); }
+static void Attach(Object* parent, Object* child) { ((void(__thiscall*)(Object*, Object*, bool))parent->vtable[0x37])(parent, child, true); }
 
 static bool inWorld;       // the world picture is ready
 static bool drawing;       // the world picture is being drawn
@@ -672,22 +715,20 @@ static void DrawWorld(RaceSexMenu* menu) {
     inWorld = false;
     if (atBirth || failedPictures >= 60) return;
     RenderedMenu* rendered = GetRenderedMenu(GetInterface());
-    BYTE* graph = *(BYTE**)0x011DEB7C;  // the scene graph of the world
-    Camera* camera = graph ? *(Camera**)(graph + 0xAC) : 0;
+    Camera* camera = theSceneGraph ? theSceneGraph->camera : 0;
     if (!camera || !menu->scene || !rendered || rendered->scene != menu->scene || !rendered->worldParent) return;
     float back[3][3], turn[3][3], rotate[3][3], facing[3][3], place[3];
     if (!TurnBack(menu->scene->rotate, back)) return;
     if (chair) {
-        SeatInChair((const float*)(chair + 0x30), *(const float*)(chair + 0x2C), place, facing);
+        SeatInChair(chair->place, chair->turn[2], place, facing);
     } else {
         for (int i = 0; i < 3; i++) place[i] = rendered->worldPlace[i] + (sitting ? kSeat[i] : 0);
         memcpy(facing, rendered->worldRotate, sizeof facing);
     }
     Multiply(facing, back, turn);
-    void* player = *(void**)0x011DEA3C;
-    Object* body = GetPlayer3D(player, false);
+    Object* body = GetPlayer3D(thePlayer, false);
     if (!body) return;
-    const bool moved = Parent(menu->scene) != rendered->worldParent;
+    const bool moved = menu->scene->parent != rendered->worldParent;
     if (moved) Attach(rendered->worldParent, menu->scene);
     // The game can write the place of the player in the world into the body (TESObjectREFR::Update3DPosition), also while it is in the menu.
     static const float home[3] = {0, -5, 0}, upright[3][3] = {{1, 0, 0}, {0, 1, 0}, {0, 0, 1}};  // as FORenderedMenuRaceSex sets them
@@ -709,7 +750,7 @@ static void DrawWorld(RaceSexMenu* menu) {
     memcpy(menu->scene->rotate, rotate, sizeof rotate);
     Update(menu->scene);
     if (moved) {
-        const float* result = ((Camera*)body)->translate;  // every scene object has its world place there
+        const float* result = body->worldTranslate;
         char text[128];
         sprintf_s(text, "in world: character at %g %g %g, wanted %g %g %g, lens %g", result[0], result[1], result[2], place[0], place[1], place[2], camera->frustum.right);
         Log(text);
@@ -737,16 +778,15 @@ static void DrawWorld(RaceSexMenu* menu) {
     memcpy(camera->rotate, rotate, sizeof rotate);
     UpdateCameraMatrix(camera);
     // Main::OnIdle has hidden what the camera of the game does not see, such as the road behind the player. It does this again in the next frame.
-    void* world = *(void**)0x011DEA10;
-    ResetVisibility(world, true, true);
+    ResetVisibility(theWorld, true, true);
     UpdateOcclusion(GetSceneNode(0), camera);
-    UpdateVisibility(world, camera);
-    Object* arms = GetPlayer3D(player, true);
+    UpdateVisibility(theWorld, camera);
+    Object* arms = GetPlayer3D(thePlayer, true);
     const bool hidden = !arms || IsHidden(arms);
     if (!hidden) SetHidden(arms, true);
 
     drawing = true;
-    DrawWorldPicture(*(void**)0x011DEA0C);
+    DrawWorldPicture(theGame);
     drawing = false;
 
     if (!hidden) SetHidden(arms, false);
@@ -769,8 +809,8 @@ static IDirect3DSurface9* GetSurface(BYTE* rendered) {  // of a BSRenderedTextur
 }
 
 // Main::RenderMenuBackground -> InterfaceManager::GetCurrentImagespaceMod. The game blurs the world behind its own menus (PopupBackgroundFX).
-// The pause menu (0x3F5) can open on top of the race menu and shows the same picture, so it keeps the blur.
-static void* __fastcall OnGetPauseEffect(void* interfaceManager) { return drawing && !IsMenuVisible(0x3F5, 0) ? 0 : GetPauseEffect(interfaceManager); }
+// The pause menu can open on top of the race menu and shows the same picture, so it keeps the blur.
+static void* __fastcall OnGetPauseEffect(void* interfaceManager) { return drawing && !IsMenuVisible(kPauseMenu, 0) ? 0 : GetPauseEffect(interfaceManager); }
 
 // At each opening, because Real Time Menus puts its own call here after our plugin has loaded.
 static void HookPauseEffect() {
@@ -787,11 +827,11 @@ static void HookPauseEffect() {
 
 // Without a world picture the menu shows the studio, so the character must be there.
 static void ReturnToStudio(RaceSexMenu* menu) {
-    void** studio = GetSceneNode(3);
-    if (!menu->scene || !Parent(menu->scene) || Parent(menu->scene) == studio) return;
+    Object* studio = GetSceneNode(3);
+    if (!menu->scene || !menu->scene->parent || menu->scene->parent == studio) return;
     Attach(studio, menu->scene);
     Update(menu->scene);
-    QueueLighting(studio, GetPlayer3D(*(void**)0x011DEA3C, false), false);
+    QueueLighting(studio, GetPlayer3D(thePlayer, false), false);
     ProcessLighting(studio);
     Log("no world picture: back to the studio");
 }
@@ -812,7 +852,7 @@ static void __fastcall OnDrawTiles(void* rendered, void*, void* target, int clea
     // Type 49 has the same size and is not anti-aliased. The other terminals use it.
     BYTE* world = inWorld ? BorrowTexture(GetTextures(), GetRenderer(), 49, 0, 0, 0) : 0;
     if (world) {
-        IDirect3DSurface9 *from = GetSurface(*(BYTE**)0x011DED3C), *to = GetSurface(world);
+        IDirect3DSurface9 *from = GetSurface(theWorldPicture), *to = GetSurface(world);
         HRESULT result = E_FAIL;
         IDirect3DDevice9* device;
         D3DSURFACE_DESC size = {}, worldSize = {};
@@ -842,8 +882,8 @@ static void __fastcall OnDrawTiles(void* rendered, void*, void* target, int clea
 static void __fastcall OnCloseRendered(RenderedMenu* rendered) {
     inWorld = false;
     idleThread = 0;
-    if (rendered->scene && Parent(rendered->scene) != GetSceneNode(3)) Attach(GetSceneNode(3), rendered->scene);
-    if (sitting) PlayGroup(GetAnimation(*(void**)0x011DEA3C, false), 0, 1, -1, -1);  // stands again
+    if (rendered->scene && rendered->scene->parent != GetSceneNode(3)) Attach(GetSceneNode(3), rendered->scene);
+    if (sitting) PlayGroup(GetAnimation(thePlayer, false), 0, 1, -1, -1);  // stands again
     sitting = false;
     chair = 0;
     if (lamp) RemoveLight(GetSceneNode(0), lamp);
@@ -859,31 +899,30 @@ static void LimitZoom() {
 }
 
 // Lets the character sit instead of stand. The game loads the pose in the background, so this runs in each frame.
-static void Sit(void* player, BYTE* animation) {
+static void Sit(void* player, Animation* animation) {
     if (seated != animation) {  // a new body has a new animation
         void* idle = LookupForm(0x3BCB);  // ChairDynamicIdle
         if (!idle) return;
         seated = animation;
         LoadIdle(animation, idle, player, 0);
     }
-    if (*(void**)(animation + 0x128) && !AddLoadedIdle(animation)) return;  // still loading
+    if (animation->loadingIdle && !AddLoadedIdle(animation)) return;  // still loading
     if ((BYTE)GetGroup(animation, 0) == 1) return;                          // DynamicIdle
     PlayGroup(animation, 1, 1, -1, -1);
     framesToSettle = kFramesToSettle * 6;  // the game blends from standing to sitting
 }
 
 // FORenderedMenuRaceSex::OnIdle -> Actor::UpdateAnimationMovement.
-static void __fastcall OnAnimate(void* player, void*, BYTE* animation, float time) {
-    if (IsMenuVisible(0x3F5, 0)) return;  // the pause menu on top. The character keeps the pose
+static void __fastcall OnAnimate(void* player, void*, Animation* animation, float time) {
+    if (IsMenuVisible(kPauseMenu, 0)) return;  // the pause menu on top. The character keeps the pose
     if (sitting) Sit(player, animation);
     if (framesToSettle) framesToSettle--;
     else if (!animate) return;
     // The character stands in a scene of its own, but foot placement still lowers it to fit the ground in the world, such as a slope.
-    bool& footPlacement = *(bool*)0x01267C34;  // bFootIK:RagdollAnim
-    const bool saved = footPlacement;
-    footPlacement = false;
+    const bool saved = useFootPlacement;
+    useFootPlacement = false;
     Animate(player, animation, time);
-    footPlacement = saved;
+    useFootPlacement = saved;
 }
 
 // RaceSexMenu::UpdatePlayerBody, which builds a new body for a new sex, race, preset or face, -> NiUpdatePlayer3D.
@@ -941,8 +980,8 @@ static void MoveCamera() {
     lastX = x;
     lastY = y;
     last = now;
-    if (!cameraMode || !IsTopMenuID(0x40C)) return;
-    void* controls = GetControls(*(void**)0x011DEA0C);
+    if (!cameraMode || !IsTopMenuID(kRaceMenu)) return;
+    void* controls = GetControls(theGame);
     if (GetMouseButton(controls, 1, 0)) freeView.Move(moveX, moveY);
     else if (GetMouseButton(controls, 0, 0)) freeView.pitch += moveY * 0.006f;
     if (const int wheel = GetMouseWheel(mouse)) freeView.Zoom(wheel > 0 ? 1.0f : -1.0f);
@@ -989,7 +1028,6 @@ static Tile* resetAll;
 static History history;
 
 static int CurrentList(RaceSexMenu* menu) { return (int)GetFloat(menu->root, kUser0); }
-static DWORD& HairColor(RaceSexMenu* menu) { return *(DWORD*)((BYTE*)menu->npc + 0x1D8); }
 
 static Option* FindOption(OptionList* list, int type, const void* data = 0) {
     for (OptionNode* node = list->head; node; node = node->next)
@@ -1006,7 +1044,7 @@ static void SaveStartValues(RaceSexMenu* menu) {
 static void SaveStart(RaceSexMenu* menu) {
     start.valid = true;
     SaveFace(start.face, GetFace(menu->npc));
-    start.hairColor = HairColor(menu);
+    start.hairColor = menu->npc->hairColor;
     SaveStartValues(menu);
 }
 
@@ -1016,13 +1054,11 @@ static void __fastcall OnCopyHeadData(void* npc, void*, void* preset) {
     start.valid = false;
 }
 
-static const char* Custom() { return *(const char**)0x011D352C; }  // "Custom" in the game language
-
 static void SetHairColor(RaceSexMenu* menu, DWORD color) {
     SetHairColorSliders(menu, color);
     ChangeHairColor(menu);
     if (Option* preset = FindOption(menu->lists[6], kHairPreset)) {
-        SetString(preset->tile, kUser5, Custom(), true);
+        SetString(preset->tile, kUser5, textCustom, true);
         SetValue(preset, 0);
     }
 }
@@ -1066,12 +1102,6 @@ static void __cdecl OnResetAllAnswer() {
     SetHairColor(menu, start.hairColor);
 }
 
-// The hair, hair length, eyes and head parts of a TESNPC.
-static void*& Hair(RaceSexMenu* menu) { return *(void**)((BYTE*)menu->npc + 0x1B8); }
-static float& HairLength(RaceSexMenu* menu) { return *(float*)((BYTE*)menu->npc + 0x1BC); }
-static void*& Eyes(RaceSexMenu* menu) { return *(void**)((BYTE*)menu->npc + 0x1C0); }
-static FormList* HeadParts(RaceSexMenu* menu) { return (FormList*)((BYTE*)menu->npc + 0x1DC); }
-
 // Compares the character with the last frame, so undo also knows the changes that other plugins make.
 static void TrackChanges(RaceSexMenu* menu) {
     static Step now;
@@ -1079,20 +1109,20 @@ static void TrackChanges(RaceSexMenu* menu) {
     now.start = start;
     Look& look = now.look;
     SaveFace(look.face, GetFace(menu->npc));
-    look.hairColor = HairColor(menu);
-    look.hair = Hair(menu);
-    look.hairLength = HairLength(menu);
-    look.eyes = Eyes(menu);
+    look.hairColor = menu->npc->hairColor;
+    look.hair = menu->npc->hair;
+    look.hairLength = menu->npc->hairLength;
+    look.eyes = menu->npc->eyes;
     look.race = GetRace(menu->npc);
     look.sex = GetSex(menu->npc);
     int parts = 0;
-    for (FormList* part = HeadParts(menu); part && parts < ARRAYSIZE(look.headParts); part = part->next)
+    for (FormList* part = &menu->npc->headParts; part && parts < ARRAYSIZE(look.headParts); part = part->next)
         if (part->form) look.headParts[parts++] = part->form;
     if (Option* preset = FindOption(menu->lists[2], kPreset)) look.preset = GetValue(preset);
     if (Option* age = FindOption(menu->lists[2], kAge)) look.age = GetValue(age);
     if (Option* preset = FindOption(menu->lists[6], kHairPreset)) {
         const char* name = GetString(preset->tile, kUser5);
-        look.hairPreset = name && strcmp(name, Custom()) ? GetValue(preset) : -1;
+        look.hairPreset = name && strcmp(name, textCustom) ? GetValue(preset) : -1;
     }
     history.Track(now, GetTickCount());
 }
@@ -1123,12 +1153,12 @@ static void Undo(RaceSexMenu* menu) {
     SaveStartValues(menu);
 
     RestoreFace(look.face, GetFace(menu->npc));
-    Hair(menu) = look.hair;
-    HairLength(menu) = look.hairLength;
-    Eyes(menu) = look.eyes;
-    RemoveAll(HeadParts(menu));
+    menu->npc->hair = look.hair;
+    menu->npc->hairLength = look.hairLength;
+    menu->npc->eyes = look.eyes;
+    RemoveAll(&menu->npc->headParts);
     for (int i = ARRAYSIZE(look.headParts); i--;)
-        if (look.headParts[i]) AddHead(HeadParts(menu), &look.headParts[i]);
+        if (look.headParts[i]) AddHead(&menu->npc->headParts, &look.headParts[i]);
     if (Option* preset = FindOption(menu->lists[2], kPreset)) SetValue(preset, look.preset);
     if (Option* age = FindOption(menu->lists[2], kAge)) SetValue(age, look.age);
     UpdateFace(menu);
@@ -1139,7 +1169,7 @@ static void Undo(RaceSexMenu* menu) {
         SetValue(preset, look.hairPreset);
         ChangeHairPreset(menu, preset);
     }
-    if (look.hairPreset < 0 || HairColor(menu) != look.hairColor) SetHairColor(menu, look.hairColor);
+    if (look.hairPreset < 0 || menu->npc->hairColor != look.hairColor) SetHairColor(menu, look.hairColor);
     for (OptionList* list : menu->lists) UpdateSelection(list);
 }
 
@@ -1164,7 +1194,7 @@ static const struct { int list, type, control, after; const char* name; } kMoreS
 };
 
 static void AddMoreSliders(RaceSexMenu* menu) {
-    const int low = (int)(((Setting*)0x011DA6A4)->value * 10), high = (int)(((Setting*)0x011DA6DC)->value * 10);  // fRSMFaceSliderDefaultMin, Max
+    const int low = (int)(sliderMin.value * 10), high = (int)(sliderMax.value * 10);
     for (const auto& slider : kMoreSliders) {
         Option* option = AddSlider(menu->lists[slider.list], slider.name, slider.type, low, high, 0, 0.25f);
         option->data = (void*)slider.control;
@@ -1179,10 +1209,9 @@ static void AddMoreSliders(RaceSexMenu* menu) {
 // Nothing in the game owns the scene node of the studio, so whatever takes and releases it also deletes it. Then the menu crashes
 // when it opens or closes. Seen without this plugin too. Owns the node from the first opening on.
 static void KeepStudio() {
-    BYTE* studio = (BYTE*)GetSceneNode(3);
+    Object* studio = GetSceneNode(3);
     if (!studio) return Log("the game has lost the scene of the studio, a crash follows");
-    LONG* owners = (LONG*)(studio + 4);
-    if (!*owners) InterlockedIncrement(owners);
+    if (!studio->owners) InterlockedIncrement(&studio->owners);
 }
 
 static void __fastcall OnCreateLists(RaceSexMenu* menu, void*, int context) {
@@ -1245,7 +1274,7 @@ static void __fastcall OnClick(RaceSexMenu* menu, void*, int id, Tile* tile) {
     else if (id == kUndoID) Undo(menu);
     else if (tile && tile == resetAll)
         ShowMessageBox("Set all sliders back to their start values?", 0, 0, OnResetAllAnswer, 0, 0x12, 0, 0,
-                       *(const char**)0x011D3688, *(const char**)0x011D34FC, 0);  // No and Yes, the same call as for Randomize, where Yes is button 1
+                       textNo, textYes, 0);  // the same call as for Randomize, where Yes is button 1
     else {
         const bool load = CurrentList(menu) == 0x60 && (id < 0 || id > 5);  // a preset in the list of Character Preset Menu
         DoClick(menu, id, tile);
@@ -1262,7 +1291,7 @@ static void __fastcall OnDrag(RaceSexMenu* menu, void*, int id, Tile* tile) {
 }
 
 static bool __fastcall OnGamepad(RaceSexMenu* menu, void*, int button, float value) {
-    const bool top = IsTopMenuID(0x40C);
+    const bool top = IsTopMenuID(kRaceMenu);
     if (top && (button == kStart || (cameraMode && button == kB))) {
         OnClick(menu, 0, kCameraID, 0);
         return true;
@@ -1303,7 +1332,7 @@ static void __fastcall OnIdle(RaceSexMenu* menu, void*) {
     if (list < 20 && list != menu->lastList) {
         menu->lastList = list;  // the menu can be finished from every list
         SetFloat(menu->next, kVisible, 1, true);
-        SetString(menu->next, kString, *(const char**)0x011DA70C, true);  // "DONE" in the game language
+        SetString(menu->next, kString, textDone, true);
     }
     // Lists with a tab need no back button. On list 0 it belongs to Character Preset Menu.
     // Every frame, because SetActiveList shows it again, also for the list that is already open.
