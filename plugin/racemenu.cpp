@@ -166,12 +166,12 @@ struct History {
 // The line of key hints: only the keys that do something on this page. Lists from 20 up belong to Character Preset Menu.
 static void WriteHint(char (&text)[200], int list, bool controller, bool cameraMode) {
     if (cameraMode) {
-        strcpy_s(text, controller ? "Right stick: rotate  |  Left stick: move  |  LT / RT: zoom" : "Drag: rotate  |  Right-drag: move  |  Wheel: zoom");
+        strcpy_s(text, controller ? "Right stick: rotate  |  Left stick: move  |  LT/RT: zoom" : "Drag: rotate  |  Right-drag: move  |  Wheel: zoom");
         return;
     }
     const bool ours = list < 20, sliders = list == 6 || (list >= 10 && ours);
-    sprintf_s(text, controller ? "%s%s%s%sRight stick: rotate and zoom" : "%s%s%s%sDrag: rotate  |  Wheel: zoom",
-              !ours ? "" : controller ? "LT / RT: category  |  " : "Shift + Left / Right: category  |  ",
+    sprintf_s(text, controller ? "%s%s%s%sRight stick: rotate, zoom" : "%s%s%s%sDrag: rotate  |  Wheel: zoom",
+              !ours ? "" : controller ? "LT/RT: category  |  " : "Shift + Left/Right: category  |  ",
               sliders ? controller ? "X: reset  |  " : "R: reset  |  " : controller ? "A: select  |  " : "Enter: select  |  ",
               !ours ? "" : controller ? "Back: undo  |  " : "Z: undo  |  ",
               controller && TabList(list) != list ? "B: back  |  " : "");
@@ -314,15 +314,15 @@ int main() {
     Check(order(0, 3, 1, 2), "a slider that is in place stays");
     char hint[200];
     WriteHint(hint, 5, false, false);
-    Check(!strcmp(hint, "Shift + Left / Right: category  |  Enter: select  |  Z: undo  |  Drag: rotate  |  Wheel: zoom"), "hint, hair");
+    Check(!strcmp(hint, "Shift + Left/Right: category  |  Enter: select  |  Z: undo  |  Drag: rotate  |  Wheel: zoom"), "hint, hair");
     WriteHint(hint, 14, false, false);
-    Check(!strcmp(hint, "Shift + Left / Right: category  |  R: reset  |  Z: undo  |  Drag: rotate  |  Wheel: zoom"), "hint, nose");
+    Check(!strcmp(hint, "Shift + Left/Right: category  |  R: reset  |  Z: undo  |  Drag: rotate  |  Wheel: zoom"), "hint, nose");
     WriteHint(hint, 14, true, false);
-    Check(!strcmp(hint, "LT / RT: category  |  X: reset  |  Back: undo  |  B: back  |  Right stick: rotate and zoom"), "hint, controller");
+    Check(!strcmp(hint, "LT/RT: category  |  X: reset  |  Back: undo  |  B: back  |  Right stick: rotate, zoom"), "hint, controller");
     WriteHint(hint, 14, false, true);
     Check(!strcmp(hint, "Drag: rotate  |  Right-drag: move  |  Wheel: zoom"), "hint, camera mode");
     WriteHint(hint, 14, true, true);
-    Check(!strcmp(hint, "Right stick: rotate  |  Left stick: move  |  LT / RT: zoom"), "hint, camera mode, controller");
+    Check(!strcmp(hint, "Right stick: rotate  |  Left stick: move  |  LT/RT: zoom"), "hint, camera mode, controller");
     WriteHint(hint, 0x60, false, false);
     Check(!strcmp(hint, "Enter: select  |  Drag: rotate  |  Wheel: zoom"), "hint, presets");
     Check(!strcmp(CameraButton(false, false), "C: CAMERA") && !strcmp(CameraButton(true, true), "Start: BACK"), "camera button");
@@ -333,6 +333,7 @@ struct Object { BYTE pad00[0x34]; float rotate[3][3], translate[3], scale; };  /
 struct Frustum { float left, right, top, bottom, nearPlane, farPlane; bool ortho; };
 struct Camera { BYTE pad00[0x68]; float rotate[3][3], translate[3]; BYTE pad98[0xDC - 0x98]; Frustum frustum; };  // rotate and translate are in the world
 struct RenderedMenu { BYTE pad00[0x100]; Object* scene; Camera* camera; Object* lights; void** worldParent; float worldPlace[3], worldRotate[3][3]; };  // the last three: where the character was
+struct Light { BYTE pad00[4]; LONG owners; BYTE pad08[0x58 - 0x08]; float place[3]; BYTE pad64[0xC4 - 0x64]; float strength, ambient[3], colour[3], radius; };  // NiPointLight
 struct Setting { void* vtable; float value; const char* name; };
 struct FormList { void* form; FormList* next; };
 struct RaceSexMenu {
@@ -354,13 +355,14 @@ struct RaceSexMenu {
     BYTE padDC[0x120 - 0xDC];
     int lastList;           // 0x120, the list where the next button is DONE
 };
+static_assert(offsetof(Light, place) == 0x58 && offsetof(Light, strength) == 0xC4 && offsetof(Light, radius) == 0xE0, "layout");
 static_assert(offsetof(Camera, frustum) == 0xDC && offsetof(RenderedMenu, worldPlace) == 0x110, "layout");
 static_assert(offsetof(RaceSexMenu, back) == 0x88 && offsetof(RaceSexMenu, start) == 0xA0 && offsetof(RaceSexMenu, dragX) == 0xB8 && offsetof(RaceSexMenu, active) == 0xC4 && offsetof(Object, scale) == 0x64 && offsetof(RaceSexMenu, npc) == 0xD8 && offsetof(RaceSexMenu, lastList) == 0x120, "layout");
 
-enum { kY = 0xFA2, kID = 0xFAA, kVisible = 0xFA3, kString = 0xFC4, kHeight = 0xFB0, kClickSound = 0xFCB, kUser0 = 0x1004, kUser3 = 0x1007, kUser5 = 0x1009, kUser6 = 0x100A, kUser7 = 0x100B, kUser8 = 0x100C, kUser9 = 0x100D };
-enum { kFirstTabID = 200, kNumTabs = 9, kGrabID = 1, kResetID = 210, kUndoID = 211, kCameraID = 212 };
+enum { kY = 0xFA2, kID = 0xFAA, kVisible = 0xFA3, kString = 0xFC4, kHeight = 0xFB0, kClickSound = 0xFCB, kUser0 = 0x1004, kUser3 = 0x1007, kUser4 = 0x1008, kUser5 = 0x1009, kUser6 = 0x100A, kUser7 = 0x100B, kUser8 = 0x100C, kUser9 = 0x100D };
+enum { kFirstTabID = 200, kNumTabs = 9, kGrabID = 1, kResetID = 210, kUndoID = 211, kCameraID = 212, kLightID = 213 };
 enum { kMale = 21, kFemale = 22, kRace = 23, kPreset = 24, kAge = 26, kHairPreset = 29, kRed = 30, kBlue = 32, kShape = 34, kTone = 35, kResetAll = 36 };  // option types. The last one is ours
-enum { kRight = 3, kLeft = 4, kStart = 5, kBack = 6, kB = 10, kX = 11, kLT = 13, kRT = 14 };  // the game sends Shift + Left / Right as LT / RT
+enum { kRight = 3, kLeft = 4, kStart = 5, kBack = 6, kB = 10, kX = 11, kYButton = 12, kLT = 13, kRT = 14 };  // the game sends Shift + Left / Right as LT / RT
 enum { kFramesToSettle = 10 };
 enum { kDoClick = 3, kDoStillDown = 8, kDoIdle = 11, kDoGamepad = 14 };  // vtable slots
 
@@ -430,6 +432,11 @@ static const auto LoadIdle = (void(__thiscall*)(void*, void*, void*, int))0x0049
 static const auto AddLoadedIdle = (bool(__thiscall*)(void*))0x00498170;
 static const auto LookupForm = (void*(__cdecl*)(DWORD))0x004839C0;
 static const auto ProcessLighting = (void(__thiscall*)(void*))0x00B5FD60;  // ShadowSceneNode::ProcessQueuedLights
+static const auto CreateLight = (Light*(__cdecl*)())0x00A7D6E0;                 // NiPointLight::CreateObject
+static const auto AddLight = (void*(__thiscall*)(void*, Light*, bool))0x00B5C940;  // these four only queue the work for ProcessLighting
+static const auto GetLight = (void*(__thiscall*)(void*, Light*))0x00B5B4A0;
+static const auto MoveLight = (void(__thiscall*)(void*, void*))0x00B5D270;       // ShadowSceneNode::UpdateLight, takes what GetLight returns
+static const auto RemoveLight = (void(__thiscall*)(void*, Light*))0x00B5EED0;
 static const auto UpdateCameraMatrix = (void(__thiscall*)(Camera*))0x00A70BA0;
 static const auto GetTextures = (void*(__cdecl*)())0x004A0EA0;  // BSTextureManager
 static const auto GetRenderer = (void*(__cdecl*)())0x0043C4B0;
@@ -589,6 +596,32 @@ static bool inWorld;       // the world picture is ready
 static bool drawing;       // the world picture is being drawn
 static DWORD idleThread;  // the thread that updated the menu in this frame. It is a worker thread while the game is not paused
 
+// The white light in front of the face, which the player can turn on, like in RaceMenu for Skyrim. It casts no shadow, and also reaches the room.
+static const float kLampDistance = 60, kLampRadius = 250, kLampStrength = 0.8f;
+static bool lampOn;  // as long as the game runs
+static Light* lamp;  // made once and kept
+
+static void UpdateLamp(const float place[3], const float rotate[3][3]) {
+    void* world = GetSceneNode(0);
+    if (!lampOn) {
+        if (lamp) RemoveLight(world, lamp);
+        return;
+    }
+    if (!lamp) {
+        lamp = CreateLight();
+        if (!lamp) return;
+        InterlockedIncrement(&lamp->owners);
+        for (float& part : lamp->colour) part = 1;
+        lamp->strength = kLampStrength;
+        lamp->radius = kLampRadius;
+    }
+    for (int i = 0; i < 3; i++) lamp->place[i] = place[i] + rotate[i][1] * kLampDistance;  // the second column is the direction in which the character looks
+    lamp->place[2] += (placedHeight > 0 ? placedHeight : kBodyHeight) * kNear.centre - (sitting ? kSitDrop : 0);
+    Update(lamp);
+    if (void* added = GetLight(world, lamp)) MoveLight(world, added);
+    else AddLight(world, lamp, true);
+}
+
 // Spike: puts the character in the world and draws the world as seen by a camera in front of it. In the menu the character turns in front of a
 // fixed camera. Here the whole studio turns the other way, so the character keeps its direction and the camera goes around it.
 // shortcut: the camera goes through walls and the ground, handle that if the in-world view is kept.
@@ -622,6 +655,7 @@ static void DrawWorld(RaceSexMenu* menu) {
         Log(text);
     }
     // A zoom or a new face gives the character the lights of the studio, which do not reach it here. Without the second call it is black for a frame.
+    UpdateLamp(place, rendered->worldRotate);
     QueueLighting(GetSceneNode(0), GetPlayer3D(player, false), false);
     ProcessLighting(GetSceneNode(0));
     const Frustum gameFrustum = camera->frustum;
@@ -736,6 +770,7 @@ static void __fastcall OnCloseRendered(RenderedMenu* rendered) {
     if (rendered->scene && Parent(rendered->scene) != GetSceneNode(3)) Attach(GetSceneNode(3), rendered->scene);
     if (sitting) PlayGroup(GetAnimation(*(void**)0x011DEA3C, false), 0, 1, -1, -1);  // stands again
     sitting = false;
+    if (lamp) RemoveLight(GetSceneNode(0), lamp);
     CloseRendered(rendered);
     Log("closed");
 }
@@ -1116,6 +1151,8 @@ static bool ChangeTab(RaceSexMenu* menu, int step) {
 static void __fastcall OnClick(RaceSexMenu* menu, void*, int id, Tile* tile) {
     if (id == kCameraID) {
         if (CurrentList(menu) < 20 && menu->scene && !menu->active) SetCameraMode(menu, !cameraMode);
+    } else if (id == kLightID) {
+        if (CurrentList(menu) < 20) lampOn = !lampOn;
     } else if (cameraMode && id != kGrabID) return;  // a key for something on the hidden panel
     else if (tile && id >= kFirstTabID && id < kFirstTabID + kNumTabs) SetActiveList(menu, (int)GetFloat(tile, kUser0));
     else if (id == kResetID) ResetSlider(menu);
@@ -1142,6 +1179,10 @@ static bool __fastcall OnGamepad(RaceSexMenu* menu, void*, int button, float val
     const bool top = IsTopMenuID(0x40C);
     if (top && (button == kStart || (cameraMode && button == kB))) {
         OnClick(menu, 0, kCameraID, 0);
+        return true;
+    }
+    if (top && button == kYButton && CurrentList(menu) < 20) {
+        OnClick(menu, 0, kLightID, 0);
         return true;
     }
     if (top && cameraMode && button && button != -1) {  // the hidden panel must not react. 0 and -1 are no buttons
@@ -1186,6 +1227,7 @@ static void __fastcall OnIdle(RaceSexMenu* menu, void*) {
     WriteHint(hint, list, HasController(), cameraMode);
     ShowText(menu, kUser6, hint);
     ShowText(menu, kUser5, CameraButton(HasController(), cameraMode));
+    ShowText(menu, kUser4, HasController() ? "Y: LIGHT" : "L: LIGHT");
     MoveCamera();
     DoIdle(menu);
     UpdateView(menu, list);

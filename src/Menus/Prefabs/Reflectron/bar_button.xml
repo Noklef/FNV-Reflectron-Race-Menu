@@ -1,0 +1,22 @@
+<!-- A button in the bottom bar of race_sex_menu.xml. The button sets name, id, string and _x. Not in the panel, so that it stays in camera mode. -->
+<include src="text_box.xml"/>
+<visible>	<!-- not on the pages of Character Preset Menu -->
+	<copy src="io()" trait="user0"/>
+	<lt> 20 </lt>
+</visible>
+<depth> 2 </depth>
+<font> 3 </font>
+<alpha>
+	<copy> 255 </copy>
+	<onlyif>
+		<copy src="me()" trait="mouseover"/>
+		<eq> 1 </eq>
+	</onlyif>
+</alpha>
+<brightness> 64 </brightness>
+<clicksound> UIPipBoyMode </clicksound>
+<_y> <copy src="io()" trait="_bottom"/> <sub> 40 </sub> </_y>
+<_box_visible> &false; </_box_visible>
+<_InheritBrightness> &false; </_InheritBrightness>
+<_horbuf> 10 </_horbuf>
+<_verbuf> 5 </_verbuf>
