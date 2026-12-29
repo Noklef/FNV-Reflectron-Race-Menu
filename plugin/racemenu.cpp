@@ -85,6 +85,14 @@ struct FreeView {
     }
 };
 
+// Where the body goes for a barber chair, and the direction in which it looks (second column). The chair's own place is the middle of the chair.
+static void SeatInChair(const float chair[3], float heading, float place[3], float facing[3][3]) {
+    const float s = sinf(heading), c = cosf(heading), turned[3][3] = {{c, s, 0}, {-s, c, 0}, {0, 0, 1}};
+    memcpy(facing, turned, sizeof turned);
+    memcpy(place, chair, 3 * sizeof(float));
+    place[2] -= 33.9f;  // to the floor, from the furniture markers in OfficeChairRuined01.nif
+}
+
 // The opposite of a turn around the vertical axis. The turn can also contain the width of the body. Returns false if there is no turn to read.
 static bool TurnBack(const float turn[3][3], float (&back)[3][3]) {
     const float size = sqrtf(turn[0][0] * turn[0][0] + turn[1][0] * turn[1][0]);
@@ -261,6 +269,10 @@ int main() {
     Check(free.wantedWidth < 60, "wheel up goes nearer");
     free.Zoom(100);
     Check(free.wantedWidth == kNear.halfWidth, "nearest");
+    const float chair[3] = {100, 200, 333.9f};
+    float seat[3], facing[3][3];
+    SeatInChair(chair, 1.5707963f, seat, facing);  // the game counts clockwise from north
+    Check(fabsf(facing[0][1] - 1) < 1e-5f && fabsf(facing[1][1]) < 1e-5f && fabsf(facing[1][0] + 1) < 1e-5f && fabsf(seat[2] - 300) < 1e-3f, "sits in a chair and looks east");
     Check(WorldLens(kNear.halfWidth, 1.2f) == kLens && WorldLens(kFar.halfWidth, 1.2f) == 1.2f, "long lens up close, lens of the game far away");
     static float constant = 0.161f;
     BYTE load[24];
@@ -431,6 +443,7 @@ static const auto PlayGroup = (void*(__thiscall*)(void*, WORD, int, int, int))0x
 static const auto LoadIdle = (void(__thiscall*)(void*, void*, void*, int))0x00498030;  // Animation::SpecialIdleReplace. The game seats actors with it
 static const auto AddLoadedIdle = (bool(__thiscall*)(void*))0x00498170;
 static const auto GetStage = (bool(__cdecl*)(void*, void* quest, void*, double*))0x0059E420;  // Script::GetStageConditionFunction
+static const auto HasFreeSeat = (bool(__thiscall*)(void*, bool))0x00568260;  // TESObjectREFR::HasFreeMarker, true = also seats that someone is on the way to
 static const auto LookupForm = (void*(__cdecl*)(DWORD))0x004839C0;
 static const auto ProcessLighting = (void(__thiscall*)(void*))0x00B5FD60;  // ShadowSceneNode::ProcessQueuedLights
 static const auto CreateLight = (Light*(__cdecl*)())0x00A7D6E0;                 // NiPointLight::CreateObject
@@ -510,6 +523,22 @@ static const float kSeat[3] = {28, 28, 4};                    // from there to t
 static const float kSitDrop = 31.4f;                          // how much lower the head is than that of a standing character
 static bool sitting;
 static void* seated;  // the animation that got the sitting pose
+static BYTE* chair;   // the barber chair in which the character sits, or 0
+
+// The chair of the barber in front of the player, if nobody sits in it.
+// shortcut: only the two barbers of the game with a chair, search the room for one if mods with barber chairs need it.
+static BYTE* FindBarberChair(const float place[3]) {
+    BYTE* player = *(BYTE**)0x011DEA3C;
+    for (DWORD id : {0x001175DB, 0x06054E81}) {  // Sergio in Freeside, Snowflake in Underworld. TTW always loads Fallout3.esm as 06
+        BYTE* found = (BYTE*)LookupForm(id);
+        if (!found || found[4] != 0x3A || *(DWORD*)(found + 8) & 0x820) continue;  // an object in the world, not deleted or disabled
+        if (*(void**)(found + 0x40) != *(void**)(player + 0x40)) continue;         // the room
+        const float* at = (const float*)(found + 0x30);
+        const float x = at[0] - place[0], y = at[1] - place[1], z = at[2] - place[2];
+        if (x * x + y * y + z * z < 300 * 300 && HasFreeSeat(found, true)) return found;
+    }
+    return 0;
+}
 
 static bool IsAtBed(const float place[3]) {
     return fabsf(place[0] - kBedside[0]) < 1 && fabsf(place[1] - kBedside[1]) < 1 && fabsf(place[2] - kBedside[2]) < 1;
@@ -559,7 +588,9 @@ static void UpdateView(RaceSexMenu* menu, int list) {
     if (!menu->scene || !rendered || rendered->scene != menu->scene || !rendered->camera || !rendered->lights) return;  // not open yet
     if (!cameraReady) {
         cameraReady = true;
-        sitting = IsAtBed(rendered->worldPlace);
+        chair = GetFloat(menu->root, kUser7) >= 2 ? FindBarberChair(rendered->worldPlace) : 0;
+        if (chair) Log("sits in the barber chair");
+        sitting = chair || IsAtBed(rendered->worldPlace);
         seated = 0;
         // The original view is square, but the picture is 4:3, so the character looks too wide. The shift moves the character to
         // the right of the panel and still shows it from the front.
@@ -643,14 +674,19 @@ static void DrawWorld(RaceSexMenu* menu) {
     BYTE* graph = *(BYTE**)0x011DEB7C;  // the scene graph of the world
     Camera* camera = graph ? *(Camera**)(graph + 0xAC) : 0;
     if (!camera || !menu->scene || !rendered || rendered->scene != menu->scene || !rendered->worldParent) return;
-    float back[3][3], turn[3][3], rotate[3][3];
+    float back[3][3], turn[3][3], rotate[3][3], facing[3][3], place[3];
     if (!TurnBack(menu->scene->rotate, back)) return;
-    Multiply(rendered->worldRotate, back, turn);
+    if (chair) {
+        SeatInChair((const float*)(chair + 0x30), *(const float*)(chair + 0x2C), place, facing);
+    } else {
+        for (int i = 0; i < 3; i++) place[i] = rendered->worldPlace[i] + (sitting ? kSeat[i] : 0);
+        memcpy(facing, rendered->worldRotate, sizeof facing);
+    }
+    Multiply(facing, back, turn);
     const bool moved = Parent(menu->scene) != rendered->worldParent;
     if (moved) Attach(rendered->worldParent, menu->scene);
     void* player = *(void**)0x011DEA3C;
-    float studio[3], studioRotate[3][3], cameraRotate[3][3], cameraPlace[3], place[3];
-    for (int i = 0; i < 3; i++) place[i] = rendered->worldPlace[i] + (sitting ? kSeat[i] : 0);
+    float studio[3], studioRotate[3][3], cameraRotate[3][3], cameraPlace[3];
     memcpy(studio, menu->scene->translate, sizeof studio);  // zoom, panning and turning keep working with these two
     memcpy(studioRotate, menu->scene->rotate, sizeof studioRotate);
     memcpy(cameraRotate, camera->rotate, sizeof cameraRotate);
@@ -667,7 +703,7 @@ static void DrawWorld(RaceSexMenu* menu) {
         Log(text);
     }
     // A zoom or a new face gives the character the lights of the studio, which do not reach it here. Without the second call it is black for a frame.
-    UpdateLamp(place, rendered->worldRotate);
+    UpdateLamp(place, facing);
     QueueLighting(GetSceneNode(0), GetPlayer3D(player, false), false);
     ProcessLighting(GetSceneNode(0));
     const Frustum gameFrustum = camera->frustum;
@@ -782,6 +818,7 @@ static void __fastcall OnCloseRendered(RenderedMenu* rendered) {
     if (rendered->scene && Parent(rendered->scene) != GetSceneNode(3)) Attach(GetSceneNode(3), rendered->scene);
     if (sitting) PlayGroup(GetAnimation(*(void**)0x011DEA3C, false), 0, 1, -1, -1);  // stands again
     sitting = false;
+    chair = 0;
     if (lamp) RemoveLight(GetSceneNode(0), lamp);
     CloseRendered(rendered);
     Log("closed");
@@ -1134,6 +1171,7 @@ static void __fastcall OnCreateLists(RaceSexMenu* menu, void*, int context) {
     resetAll = option ? option->tile : 0;
     AddMoreSliders(menu);
     cameraReady = cameraMode = false;
+    chair = 0;
     view = context < 2;  // the barber and surgeon start with a face list
     placedHeight = -1;
     PlaceCharacter(menu);
