@@ -487,8 +487,8 @@ static int framesToSettle;  // without animation, a new body still gets some fra
 
 // At Doc Mitchell's the player sits on the bed, but the game only animates the first-person camera for that. The body stands next to the bed.
 static const float kBedside[3] = {2257.04f, 2318.22f, 7360};  // VCG01PlayerStartMarkerREF
-static const float kSeat[3] = {28, 28, 0};                    // from there to the edge of the bed, in world directions
-static const float kSitDrop = 29.5f;                          // how much lower the head is than that of a standing character
+static const float kSeat[3] = {28, 28, 4};                    // from there to the edge of the bed, in world directions. The mattress is 4 higher than a chair
+static const float kSitDrop = 31.4f;                          // how much lower the head is than that of a standing character
 static bool sitting;
 static void* seated;  // the animation that got the sitting pose
 
