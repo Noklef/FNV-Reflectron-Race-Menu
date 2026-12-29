@@ -419,6 +419,7 @@ static const auto GetFace = (FaceMatrix*(__thiscall*)(void*))0x00601800;
 static const auto CopyHeadData = (void(__thiscall*)(void*, void*))0x00603790;
 static const auto ShowMessageBox = (bool(__cdecl*)(const char*, int, int, void(__cdecl*)(), int, int, float, float, ...))0x00703E80;
 static const auto GetMessageButton = (char(__cdecl*)())0x00703FA0;
+static const auto StartOffscreen = (bool(__cdecl*)(int, void*))0x00B6B8D0;     // BSRenderedTexture::StartOffscreen
 static const auto DrawWorldPicture = (void(__thiscall*)(void*))0x00871DC0;  // Main::RenderMenuBackground
 static const auto GetSceneNode = (void**(__cdecl*)(int))0x00450B80;  // 0 = the world, 3 = the studio
 static const auto GetPlayer3D = (Object*(__thiscall*)(void*, bool))0x00950BB0;  // true = first person
@@ -517,6 +518,11 @@ static bool IsAtBed(const float place[3]) {
 
 // At the birth in Vault 101 the father shows a picture of the grown-up player on the gene projector. So the menu keeps the dark studio there.
 static bool atBirth;
+
+// Spike: what is behind the character there. L goes to the next one, to compare them.
+static const struct { const char* name; float room; bool lines; } kBackdrops[] = {{"ROOM", 0.75f, false}, {"DARK ROOM", 0.4f, false}, {"LINES", 0, true}, {"PLAIN", 0, false}};
+static int backdrop;
+static bool roomReady;  // the picture of the room is ready
 
 static bool IsAtBirth() {
     void* quest = LookupForm(0x1F388);  // CG00
@@ -637,8 +643,15 @@ static void UpdateLamp(const float place[3], const float rotate[3][3]) {
 // fixed camera. Here the whole studio turns the other way, so the character keeps its direction and the camera goes around it.
 // shortcut: the camera goes through walls and the ground, handle that if the in-world view is kept.
 static void DrawWorld(RaceSexMenu* menu) {
-    inWorld = false;
-    if (atBirth) return;
+    inWorld = roomReady = false;
+    if (atBirth) {  // the room as the newborn sees it. PaintRoom puts it behind the character
+        if (!kBackdrops[backdrop].room) return;
+        drawing = true;
+        DrawWorldPicture(*(void**)0x011DEA0C);
+        drawing = false;
+        roomReady = true;
+        return;
+    }
     RenderedMenu* rendered = GetRenderedMenu(GetInterface());
     BYTE* graph = *(BYTE**)0x011DEB7C;  // the scene graph of the world
     Camera* camera = graph ? *(Camera**)(graph + 0xAC) : 0;
@@ -711,10 +724,14 @@ static void DrawWorld(RaceSexMenu* menu) {
     inWorld = true;
 }
 
-static IDirect3DSurface9* GetSurface(BYTE* rendered) {  // of a BSRenderedTexture. The caller releases it
+static IDirect3DTexture9* GetTexture(BYTE* rendered) {  // of a BSRenderedTexture
     BYTE* texture = rendered ? *(BYTE**)(rendered + 0x30) : 0;
     BYTE* data = texture ? *(BYTE**)(texture + 0x24) : 0;
-    IDirect3DTexture9* direct3d = data ? *(IDirect3DTexture9**)(data + 0x64) : 0;
+    return data ? *(IDirect3DTexture9**)(data + 0x64) : 0;
+}
+
+static IDirect3DSurface9* GetSurface(BYTE* rendered) {  // The caller releases it
+    IDirect3DTexture9* direct3d = GetTexture(rendered);
     IDirect3DSurface9* surface = 0;
     if (direct3d) direct3d->GetSurfaceLevel(0, &surface);
     return surface;
@@ -742,6 +759,71 @@ static void __fastcall OnSwap(void* main) {
     if (idleThread == GetCurrentThreadId() && theMenu) DrawWorld(theMenu);
     idleThread = 0;
     Swap(main);
+}
+
+// Fills the picture of the studio with the room, blurred and darkened. The blur is the average of many copies, each a little shifted.
+static HRESULT PaintRoom(IDirect3DDevice9* device, IDirect3DTexture9* room, float light) {
+    IDirect3DSurface9* target = 0;
+    IDirect3DStateBlock9* before = 0;
+    D3DSURFACE_DESC size = {};
+    HRESULT result = device->GetRenderTarget(0, &target);
+    if (FAILED(result)) return result;
+    target->GetDesc(&size);
+    target->Release();
+    if (FAILED(result = device->CreateStateBlock(D3DSBT_ALL, &before))) return result;  // the game expects its own state afterwards
+    device->SetVertexShader(0);
+    device->SetPixelShader(0);
+    device->SetFVF(D3DFVF_XYZRHW | D3DFVF_DIFFUSE | D3DFVF_TEX1);
+    device->SetTexture(0, room);
+    static const DWORD states[][2] = {
+        {D3DRS_ZENABLE, 0}, {D3DRS_ZWRITEENABLE, 0}, {D3DRS_ALPHATESTENABLE, 0}, {D3DRS_STENCILENABLE, 0}, {D3DRS_SCISSORTESTENABLE, 0},
+        {D3DRS_FOGENABLE, 0}, {D3DRS_CLIPPLANEENABLE, 0}, {D3DRS_SRGBWRITEENABLE, 0}, {D3DRS_CULLMODE, D3DCULL_NONE}, {D3DRS_FILLMODE, D3DFILL_SOLID},
+        {D3DRS_COLORWRITEENABLE, 7}, {D3DRS_ALPHABLENDENABLE, 1}, {D3DRS_SEPARATEALPHABLENDENABLE, 0}, {D3DRS_BLENDOP, D3DBLENDOP_ADD},
+        {D3DRS_SRCBLEND, D3DBLEND_SRCALPHA}, {D3DRS_DESTBLEND, D3DBLEND_INVSRCALPHA}};
+    for (auto& state : states) device->SetRenderState((D3DRENDERSTATETYPE)state[0], state[1]);
+    static const DWORD stages[][2] = {
+        {D3DTSS_COLOROP, D3DTOP_MODULATE}, {D3DTSS_COLORARG1, D3DTA_TEXTURE}, {D3DTSS_COLORARG2, D3DTA_DIFFUSE}, {D3DTSS_ALPHAOP, D3DTOP_SELECTARG1},
+        {D3DTSS_ALPHAARG1, D3DTA_DIFFUSE}, {D3DTSS_TEXCOORDINDEX, 0}, {D3DTSS_TEXTURETRANSFORMFLAGS, D3DTTFF_DISABLE}};
+    for (auto& stage : stages) device->SetTextureStageState(0, (D3DTEXTURESTAGESTATETYPE)stage[0], stage[1]);
+    device->SetTextureStageState(1, D3DTSS_COLOROP, D3DTOP_DISABLE);
+    device->SetTextureStageState(1, D3DTSS_ALPHAOP, D3DTOP_DISABLE);
+    static const DWORD samplers[][2] = {
+        {D3DSAMP_ADDRESSU, D3DTADDRESS_CLAMP}, {D3DSAMP_ADDRESSV, D3DTADDRESS_CLAMP}, {D3DSAMP_MINFILTER, D3DTEXF_LINEAR},
+        {D3DSAMP_MAGFILTER, D3DTEXF_LINEAR}, {D3DSAMP_MIPFILTER, D3DTEXF_NONE}, {D3DSAMP_SRGBTEXTURE, 0}};
+    for (auto& sampler : samplers) device->SetSamplerState(0, (D3DSAMPLERSTATETYPE)sampler[0], sampler[1]);
+
+    const float right = size.Width - 0.5f, top = size.Height / 8 - 0.5f, bottom = size.Height * 7 / 8 - 0.5f;  // the picture is 4:3, the screen shows 16:9 of it
+    const auto fill = [&](float u, float v, DWORD colour) {
+        const struct { float x, y, z, w; DWORD colour; float u, v; } corners[] = {
+            {-0.5f, top, 0, 1, colour, u, v}, {right, top, 0, 1, colour, 1 + u, v}, {-0.5f, bottom, 0, 1, colour, u, 1 + v}, {right, bottom, 0, 1, colour, 1 + u, 1 + v}};
+        return device->DrawPrimitiveUP(D3DPT_TRIANGLESTRIP, 2, corners, sizeof corners[0]);
+    };
+    const int kCopies = 24;
+    for (int i = 0; i < kCopies && SUCCEEDED(result); i++) {  // the shifts are a spiral. A share of 1/2, 1/3, ... for each next copy gives all the same weight
+        const float reach = 0.012f * sqrtf((float)i / kCopies), angle = i * 2.399963f;
+        result = fill(reach * cosf(angle), reach * sinf(angle) * 16 / 9, D3DCOLOR_ARGB((255 + i / 2) / (i + 1), 255, 255, 255));
+    }
+    if (SUCCEEDED(result)) result = fill(0, 0, D3DCOLOR_ARGB((int)(255 * (1 - light)), 0, 0, 0));
+    before->Apply();
+    before->Release();
+    return result;
+}
+
+// FORenderedMenuRaceSex::Draw -> BSRenderedTexture::StartOffscreen: clears the picture of the studio. The character comes next, so it stands before the room.
+static bool __cdecl OnStartStudio(int clear, void* target) {
+    const bool started = StartOffscreen(clear, target);
+    IDirect3DTexture9* room = started && atBirth && roomReady && kBackdrops[backdrop].room ? GetTexture(*(BYTE**)0x011DED3C) : 0;
+    IDirect3DDevice9* device;
+    if (!room || FAILED(room->GetDevice(&device))) return started;
+    const HRESULT result = PaintRoom(device, room, kBackdrops[backdrop].room);
+    device->Release();
+    static HRESULT logged = S_FALSE;
+    if (result != logged) {
+        char text[64];
+        sprintf_s(text, "room behind the character: %08X", (DWORD)(logged = result));  // 0 = shown
+        Log(text);
+    }
+    return started;
 }
 
 // FORenderedMenuRaceSex::Draw -> FORenderedMenu::Draw: the picture of the studio is done, the menu comes on top. Uses the world picture instead.
@@ -777,7 +859,7 @@ static void __fastcall OnDrawTiles(void* rendered, void*, void* target, int clea
 
 // The game takes the character out of the studio when the menu closes, so the scene must be there.
 static void __fastcall OnCloseRendered(RenderedMenu* rendered) {
-    inWorld = false;
+    inWorld = roomReady = false;
     idleThread = 0;
     if (rendered->scene && Parent(rendered->scene) != GetSceneNode(3)) Attach(GetSceneNode(3), rendered->scene);
     if (sitting) PlayGroup(GetAnimation(*(void**)0x011DEA3C, false), 0, 1, -1, -1);  // stands again
@@ -1162,13 +1244,13 @@ static bool ChangeTab(RaceSexMenu* menu, int step) {
     return false;
 }
 
-static bool HasBarButtons(RaceSexMenu* menu) { return !atBirth && CurrentList(menu) < 20; }  // like in bar_button.xml
-
 static void __fastcall OnClick(RaceSexMenu* menu, void*, int id, Tile* tile) {
     if (id == kCameraID) {
-        if (HasBarButtons(menu) && menu->scene && !menu->active) SetCameraMode(menu, !cameraMode);
+        if (CurrentList(menu) < 20 && !atBirth && menu->scene && !menu->active) SetCameraMode(menu, !cameraMode);
     } else if (id == kLightID) {
-        if (HasBarButtons(menu)) lampLevel = (lampLevel + 1) % ARRAYSIZE(kLampStrength);
+        if (CurrentList(menu) >= 20) return;
+        if (atBirth) backdrop = (backdrop + 1) % ARRAYSIZE(kBackdrops);
+        else lampLevel = (lampLevel + 1) % ARRAYSIZE(kLampStrength);
     } else if (cameraMode && id != kGrabID) return;  // a key for something on the hidden panel
     else if (tile && id >= kFirstTabID && id < kFirstTabID + kNumTabs) SetActiveList(menu, (int)GetFloat(tile, kUser0));
     else if (id == kResetID) ResetSlider(menu);
@@ -1197,7 +1279,7 @@ static bool __fastcall OnGamepad(RaceSexMenu* menu, void*, int button, float val
         OnClick(menu, 0, kCameraID, 0);
         return true;
     }
-    if (top && button == kYButton && HasBarButtons(menu)) {
+    if (top && button == kYButton && CurrentList(menu) < 20) {
         OnClick(menu, 0, kLightID, 0);
         return true;
     }
@@ -1242,8 +1324,11 @@ static void __fastcall OnIdle(RaceSexMenu* menu, void*) {
     char hint[200];
     WriteHint(hint, list, HasController(), cameraMode);
     ShowText(menu, kUser6, hint);
-    ShowText(menu, kUser5, CameraButton(HasController(), cameraMode));
-    ShowText(menu, kUser4, HasController() ? "Y: LIGHT" : "L: LIGHT");
+    ShowText(menu, kUser5, atBirth ? "" : CameraButton(HasController(), cameraMode));
+    char light[32];
+    sprintf_s(light, "%s: %s", HasController() ? "Y" : "L", atBirth ? kBackdrops[backdrop].name : "LIGHT");
+    ShowText(menu, kUser4, light);
+    if (atBirth) SetFloat(menu->root, kUser7, kBackdrops[backdrop].lines ? -2.0f : -1.0f, true);
     MoveCamera();
     DoIdle(menu);
     UpdateView(menu, list);
@@ -1293,6 +1378,8 @@ extern "C" __declspec(dllexport) bool NVSEPlugin_Load(const NVSEInterface*) {
     else Log("without animation, a new body may miss its pose: the game code is not as expected");
     BYTE* tilesCall = FindCall((BYTE*)0x007FE1F0, 743, 0x007FBA00);  // FORenderedMenuRaceSex::Draw -> FORenderedMenu::Draw
     void** closeSlot = (void**)0x01075A20;                           // FORenderedMenuRaceSex::OnMenuClose
+    if (BYTE* studioCall = FindCall((BYTE*)0x007FE1F0, 743, 0x00B6B8D0)) Write(studioCall + 1, (DWORD)&OnStartStudio - (DWORD)(studioCall + 5));
+    else Log("no room behind the character: the game code is not as expected");
     BYTE* swapCall = FindCall((BYTE*)0x0086E650, 2272, 0x0086FF70);  // Main::OnIdle -> Main::Swap
     if (tilesCall && swapCall && *closeSlot == (void*)0x007FDF40) {
         *(DWORD*)&DrawTiles = 0x007FBA00;
