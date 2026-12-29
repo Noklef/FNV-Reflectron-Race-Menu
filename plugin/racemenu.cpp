@@ -38,6 +38,10 @@ static const float kFaceZoom = 0.125f, kBodyZoom = 1;         // one wheel step 
 static const float kLens = 0.5f;                              // half the picture width at distance 1
 static const float kShift = (830 - 640) / 640.0f;             // x 380..1280 is free, so the character stands at x 830
 
+// The world camera has the wide lens of the game. Up close that needs a camera almost at the skin, which distorts the face. So the camera stays as
+// far away as the nearest studio view, and the lens gets longer instead. halfWidth is half the picture width at the character.
+static float WorldLens(float halfWidth, float gameLens) { return min(gameLens, halfWidth * kLens / kNear.halfWidth); }
+
 // Places the world camera so that it shows the character like the studio camera does. The studio camera is at 0, looks north and has the
 // character at "studio". In the world the character is at "place" and the studio is turned by "turn". lens = half the picture width at distance 1.
 static void PlaceCamera(const float studio[3], const float turn[3][3], const float place[3], float lens, float (&camera)[3]) {
@@ -253,6 +257,7 @@ int main() {
     Check(free.wantedWidth < 60, "wheel up goes nearer");
     free.Zoom(100);
     Check(free.wantedWidth == kNear.halfWidth, "nearest");
+    Check(WorldLens(kNear.halfWidth, 1.2f) == kLens && WorldLens(kFar.halfWidth, 1.2f) == 1.2f, "long lens up close, lens of the game far away");
     static float constant = 0.161f;
     BYTE load[24];
     memset(load, 0x90, sizeof load);
@@ -614,7 +619,11 @@ static void DrawWorld(RaceSexMenu* menu) {
     // A zoom or a new face gives the character the lights of the studio, which do not reach it here. Without the second call it is black for a frame.
     QueueLighting(GetSceneNode(0), GetPlayer3D(player, false), false);
     ProcessLighting(GetSceneNode(0));
-    const float lens = camera->frustum.right;
+    const Frustum gameFrustum = camera->frustum;
+    const float lens = WorldLens(cameraMode ? freeView.halfWidth : studio[1] * kLens, gameFrustum.right), size = lens / gameFrustum.right;
+    Frustum frustum = gameFrustum;
+    for (float* side : {&frustum.left, &frustum.right, &frustum.top, &frustum.bottom}) *side *= size;
+    SetFrustum(camera, &frustum);
     if (cameraMode) {
         float look[3][3];
         freeView.Limit(lens);
@@ -644,6 +653,7 @@ static void DrawWorld(RaceSexMenu* menu) {
     if (!hidden) SetHidden(arms, false);
     memcpy(camera->rotate, cameraRotate, sizeof cameraRotate);
     memcpy(camera->translate, cameraPlace, sizeof cameraPlace);
+    SetFrustum(camera, &gameFrustum);
     UpdateCameraMatrix(camera);
     memcpy(menu->scene->translate, studio, sizeof studio);
     memcpy(menu->scene->rotate, studioRotate, sizeof studioRotate);
