@@ -430,6 +430,7 @@ static const auto GetGroup = (WORD(__thiscall*)(void*, int))0x004301B0;        /
 static const auto PlayGroup = (void*(__thiscall*)(void*, WORD, int, int, int))0x00494740;
 static const auto LoadIdle = (void(__thiscall*)(void*, void*, void*, int))0x00498030;  // Animation::SpecialIdleReplace. The game seats actors with it
 static const auto AddLoadedIdle = (bool(__thiscall*)(void*))0x00498170;
+static const auto GetStage = (bool(__cdecl*)(void*, void* quest, void*, double*))0x0059E420;  // Script::GetStageConditionFunction
 static const auto LookupForm = (void*(__cdecl*)(DWORD))0x004839C0;
 static const auto ProcessLighting = (void(__thiscall*)(void*))0x00B5FD60;  // ShadowSceneNode::ProcessQueuedLights
 static const auto CreateLight = (Light*(__cdecl*)())0x00A7D6E0;                 // NiPointLight::CreateObject
@@ -512,6 +513,15 @@ static void* seated;  // the animation that got the sitting pose
 
 static bool IsAtBed(const float place[3]) {
     return fabsf(place[0] - kBedside[0]) < 1 && fabsf(place[1] - kBedside[1]) < 1 && fabsf(place[2] - kBedside[2]) < 1;
+}
+
+// At the birth in Vault 101 the father shows a picture of the grown-up player on the gene projector. So the menu keeps the dark studio there.
+static bool atBirth;
+
+static bool IsAtBirth() {
+    void* quest = LookupForm(0x1F388);  // CG00
+    double stage = 0;
+    return quest && GetStage(0, quest, 0, &stage) && stage >= 42 && stage < 62;  // from the name until this menu closes
 }
 
 static float ViewZoom() { return view ? kBodyZoom : kFaceZoom; }
@@ -628,6 +638,7 @@ static void UpdateLamp(const float place[3], const float rotate[3][3]) {
 // shortcut: the camera goes through walls and the ground, handle that if the in-world view is kept.
 static void DrawWorld(RaceSexMenu* menu) {
     inWorld = false;
+    if (atBirth) return;
     RenderedMenu* rendered = GetRenderedMenu(GetInterface());
     BYTE* graph = *(BYTE**)0x011DEB7C;  // the scene graph of the world
     Camera* camera = graph ? *(Camera**)(graph + 0xAC) : 0;
@@ -831,7 +842,7 @@ static void HookAnimation() {
 }
 
 // Camera mode hides the panel and has a camera of its own. Its end brings back the view from before.
-// shortcut: the free camera only works in the world, give it to the camera of the studio when some places keep the studio.
+// shortcut: the free camera only works in the world, give it to the camera of the studio if the birth in Vault 101 needs it.
 static void SetCameraMode(RaceSexMenu* menu, bool on) {
     static struct { float start[3], end[3], zoomTarget, zoom, rotate[3][3]; } before;
     cameraMode = on;
@@ -1127,7 +1138,9 @@ static void __fastcall OnCreateLists(RaceSexMenu* menu, void*, int context) {
     placedHeight = -1;
     PlaceCharacter(menu);
     menu->zoom = menu->zoomTarget = ViewZoom();
-    SetFloat(menu->root, kUser7, (float)context, true);
+    atBirth = IsAtBirth();
+    if (atBirth) Log("birth in Vault 101: keeps the studio");
+    SetFloat(menu->root, kUser7, atBirth ? -1 : (float)context, true);
 }
 
 // Opens the next visible tab in one direction. Returns false if there is none.
@@ -1149,11 +1162,13 @@ static bool ChangeTab(RaceSexMenu* menu, int step) {
     return false;
 }
 
+static bool HasBarButtons(RaceSexMenu* menu) { return !atBirth && CurrentList(menu) < 20; }  // like in bar_button.xml
+
 static void __fastcall OnClick(RaceSexMenu* menu, void*, int id, Tile* tile) {
     if (id == kCameraID) {
-        if (CurrentList(menu) < 20 && menu->scene && !menu->active) SetCameraMode(menu, !cameraMode);
+        if (HasBarButtons(menu) && menu->scene && !menu->active) SetCameraMode(menu, !cameraMode);
     } else if (id == kLightID) {
-        if (CurrentList(menu) < 20) lampLevel = (lampLevel + 1) % ARRAYSIZE(kLampStrength);
+        if (HasBarButtons(menu)) lampLevel = (lampLevel + 1) % ARRAYSIZE(kLampStrength);
     } else if (cameraMode && id != kGrabID) return;  // a key for something on the hidden panel
     else if (tile && id >= kFirstTabID && id < kFirstTabID + kNumTabs) SetActiveList(menu, (int)GetFloat(tile, kUser0));
     else if (id == kResetID) ResetSlider(menu);
@@ -1182,7 +1197,7 @@ static bool __fastcall OnGamepad(RaceSexMenu* menu, void*, int button, float val
         OnClick(menu, 0, kCameraID, 0);
         return true;
     }
-    if (top && button == kYButton && CurrentList(menu) < 20) {
+    if (top && button == kYButton && HasBarButtons(menu)) {
         OnClick(menu, 0, kLightID, 0);
         return true;
     }

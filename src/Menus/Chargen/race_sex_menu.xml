@@ -18,7 +18,7 @@
 	<user4></user4>		<!-- set by Reflectron.dll: the text of the light button -->
 	<user5></user5>		<!-- set by Reflectron.dll: the text of the camera button -->
 	<user6></user6>		<!-- set by Reflectron.dll: the key hints of the open page -->
-	<user7> 0 </user7>	<!-- set by Reflectron.dll: 0, 1 = new character, 2 = barber, 3 = surgeon -->
+	<user7> 0 </user7>	<!-- set by Reflectron.dll: 0, 1 = new character, 2 = barber, 3 = surgeon, -1 = birth in Vault 101 -->
 	<user8> 0 </user8>	<!-- set by Reflectron.dll: 1 = female -->
 	<user9> 1 </user9>	<!-- set by Reflectron.dll: GUI scale. The plugin shrinks the menu by it, so the visible part gets larger in menu units -->
 	<_width> <copy> 1280 </copy> <div src="me()" trait="user9"/> </_width>
