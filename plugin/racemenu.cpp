@@ -636,6 +636,7 @@ static void Attach(void** parent, Object* child) { (*(void(__thiscall***)(void*,
 
 static bool inWorld;       // the world picture is ready
 static bool drawing;       // the world picture is being drawn
+static int failedPictures;  // world pictures in a row that did not reach the menu. After 60 the menu keeps the studio until it opens again
 static DWORD idleThread;  // the thread that updated the menu in this frame. It is a worker thread while the game is not paused
 
 // The white light in front of the face, which the player can turn on, like in RaceMenu for Skyrim. It casts no shadow, and also reaches the room.
@@ -669,7 +670,7 @@ static void UpdateLamp(const float place[3], const float rotate[3][3]) {
 // The camera goes through walls and the ground. That is accepted, so there is no check for it.
 static void DrawWorld(RaceSexMenu* menu) {
     inWorld = false;
-    if (atBirth) return;
+    if (atBirth || failedPictures >= 60) return;
     RenderedMenu* rendered = GetRenderedMenu(GetInterface());
     BYTE* graph = *(BYTE**)0x011DEB7C;  // the scene graph of the world
     Camera* camera = graph ? *(Camera**)(graph + 0xAC) : 0;
@@ -683,11 +684,11 @@ static void DrawWorld(RaceSexMenu* menu) {
         memcpy(facing, rendered->worldRotate, sizeof facing);
     }
     Multiply(facing, back, turn);
-    const bool moved = Parent(menu->scene) != rendered->worldParent;
-    if (moved) Attach(rendered->worldParent, menu->scene);
     void* player = *(void**)0x011DEA3C;
     Object* body = GetPlayer3D(player, false);
     if (!body) return;
+    const bool moved = Parent(menu->scene) != rendered->worldParent;
+    if (moved) Attach(rendered->worldParent, menu->scene);
     // The game can write the place of the player in the world into the body (TESObjectREFR::Update3DPosition), also while it is in the menu.
     static const float home[3] = {0, -5, 0}, upright[3][3] = {{1, 0, 0}, {0, 1, 0}, {0, 0, 1}};  // as FORenderedMenuRaceSex sets them
     static bool logged;
@@ -784,9 +785,23 @@ static void HookPauseEffect() {
     Log(text);
 }
 
+// Without a world picture the menu shows the studio, so the character must be there.
+static void ReturnToStudio(RaceSexMenu* menu) {
+    void** studio = GetSceneNode(3);
+    if (!menu->scene || !Parent(menu->scene) || Parent(menu->scene) == studio) return;
+    Attach(studio, menu->scene);
+    Update(menu->scene);
+    QueueLighting(studio, GetPlayer3D(*(void**)0x011DEA3C, false), false);
+    ProcessLighting(studio);
+    Log("no world picture: back to the studio");
+}
+
 // Main::OnIdle -> Main::Swap, on the main thread. The wait menu of the game also draws its world picture at this point.
 static void __fastcall OnSwap(void* main) {
-    if (idleThread == GetCurrentThreadId() && theMenu) DrawWorld(theMenu);
+    if (idleThread == GetCurrentThreadId() && theMenu) {
+        DrawWorld(theMenu);
+        if (!inWorld) ReturnToStudio(theMenu);
+    }
     idleThread = 0;
     Swap(main);
 }
@@ -818,6 +833,7 @@ static void __fastcall OnDrawTiles(void* rendered, void*, void* target, int clea
         }
         if (SUCCEEDED(result)) picture = world;
     }
+    if (inWorld) failedPictures = world && picture == world ? 0 : failedPictures + 1;
     DrawTiles(rendered, target, clear, picture);
     if (world) ReturnTexture(GetTextures(), world);
 }
@@ -1185,6 +1201,7 @@ static void __fastcall OnCreateLists(RaceSexMenu* menu, void*, int context) {
     AddMoreSliders(menu);
     cameraReady = cameraMode = false;
     chair = 0;
+    failedPictures = 0;
     view = context < 2;  // the barber and surgeon start with a face list
     placedHeight = -1;
     PlaceCharacter(menu);
