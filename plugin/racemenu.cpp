@@ -431,7 +431,6 @@ static const auto PlayGroup = (void*(__thiscall*)(void*, WORD, int, int, int))0x
 static const auto LoadIdle = (void(__thiscall*)(void*, void*, void*, int))0x00498030;  // Animation::SpecialIdleReplace. The game seats actors with it
 static const auto AddLoadedIdle = (bool(__thiscall*)(void*))0x00498170;
 static const auto GetStage = (bool(__cdecl*)(void*, void* quest, void*, double*))0x0059E420;  // Script::GetStageConditionFunction
-static const auto UpdateScreenEffects = (void(__thiscall*)(void*, bool))0x0086FD90;  // Main::OnIdle_UpdateImageSpace
 static const auto LookupForm = (void*(__cdecl*)(DWORD))0x004839C0;
 static const auto ProcessLighting = (void(__thiscall*)(void*))0x00B5FD60;  // ShadowSceneNode::ProcessQueuedLights
 static const auto CreateLight = (Light*(__cdecl*)())0x00A7D6E0;                 // NiPointLight::CreateObject
@@ -516,10 +515,7 @@ static bool IsAtBed(const float place[3]) {
     return fabsf(place[0] - kBedside[0]) < 1 && fabsf(place[1] - kBedside[1]) < 1 && fabsf(place[2] - kBedside[2]) < 1;
 }
 
-// At the birth in Vault 101 the player is a newborn on the table. The grown-up character stands in a free part of the delivery room, away from
-// the family, with the back to the table, so the first view shows the room behind it.
-static const float kDelivery[3] = {-5355.9f, -6998.2f, 7542.54f};
-static const float kDeliveryTurn[3][3] = {{0.8f, -0.6f, 0}, {0.6f, 0.8f, 0}, {0, 0, 1}};  // second column: the direction in which the character looks
+// At the birth in Vault 101 the father shows a picture of the grown-up player on the gene projector. So the menu keeps the dark studio there.
 static bool atBirth;
 
 static bool IsAtBirth() {
@@ -564,8 +560,6 @@ static void UpdateView(RaceSexMenu* menu, int list) {
     if (!cameraReady) {
         cameraReady = true;
         sitting = IsAtBed(rendered->worldPlace);
-        atBirth = IsAtBirth();
-        if (atBirth) Log("birth in Vault 101: stands in the delivery room");
         seated = 0;
         // The original view is square, but the picture is 4:3, so the character looks too wide. The shift moves the character to
         // the right of the panel and still shows it from the front.
@@ -644,19 +638,19 @@ static void UpdateLamp(const float place[3], const float rotate[3][3]) {
 // shortcut: the camera goes through walls and the ground, handle that if the in-world view is kept.
 static void DrawWorld(RaceSexMenu* menu) {
     inWorld = false;
+    if (atBirth) return;
     RenderedMenu* rendered = GetRenderedMenu(GetInterface());
     BYTE* graph = *(BYTE**)0x011DEB7C;  // the scene graph of the world
     Camera* camera = graph ? *(Camera**)(graph + 0xAC) : 0;
     if (!camera || !menu->scene || !rendered || rendered->scene != menu->scene || !rendered->worldParent) return;
     float back[3][3], turn[3][3], rotate[3][3];
     if (!TurnBack(menu->scene->rotate, back)) return;
-    const float (*facing)[3] = atBirth ? kDeliveryTurn : rendered->worldRotate;
-    Multiply(facing, back, turn);
+    Multiply(rendered->worldRotate, back, turn);
     const bool moved = Parent(menu->scene) != rendered->worldParent;
     if (moved) Attach(rendered->worldParent, menu->scene);
     void* player = *(void**)0x011DEA3C;
     float studio[3], studioRotate[3][3], cameraRotate[3][3], cameraPlace[3], place[3];
-    for (int i = 0; i < 3; i++) place[i] = atBirth ? kDelivery[i] : rendered->worldPlace[i] + (sitting ? kSeat[i] : 0);
+    for (int i = 0; i < 3; i++) place[i] = rendered->worldPlace[i] + (sitting ? kSeat[i] : 0);
     memcpy(studio, menu->scene->translate, sizeof studio);  // zoom, panning and turning keep working with these two
     memcpy(studioRotate, menu->scene->rotate, sizeof studioRotate);
     memcpy(cameraRotate, camera->rotate, sizeof cameraRotate);
@@ -673,7 +667,7 @@ static void DrawWorld(RaceSexMenu* menu) {
         Log(text);
     }
     // A zoom or a new face gives the character the lights of the studio, which do not reach it here. Without the second call it is black for a frame.
-    UpdateLamp(place, facing);
+    UpdateLamp(place, rendered->worldRotate);
     QueueLighting(GetSceneNode(0), GetPlayer3D(player, false), false);
     ProcessLighting(GetSceneNode(0));
     const Frustum gameFrustum = camera->frustum;
@@ -703,20 +697,9 @@ static void DrawWorld(RaceSexMenu* menu) {
     const bool hidden = !arms || IsHidden(arms);
     if (!hidden) SetHidden(arms, true);
 
-    void* main = *(void**)0x011DEA0C;
-    bool& screenEffects = *(bool*)0x0118ABB0;  // TESImageSpaceModifier::bEnable
-    const bool effects = screenEffects;
-    if (atBirth) {  // the scene is blurred, blue and nearly black in the eyes of the newborn
-        screenEffects = false;
-        UpdateScreenEffects(main, false);
-    }
     drawing = true;
-    DrawWorldPicture(main);
+    DrawWorldPicture(*(void**)0x011DEA0C);
     drawing = false;
-    if (atBirth) {
-        screenEffects = effects;
-        UpdateScreenEffects(main, false);
-    }
 
     if (!hidden) SetHidden(arms, false);
     memcpy(camera->rotate, cameraRotate, sizeof cameraRotate);
@@ -859,7 +842,7 @@ static void HookAnimation() {
 }
 
 // Camera mode hides the panel and has a camera of its own. Its end brings back the view from before.
-// shortcut: the free camera only works in the world, give it to the camera of the studio when some places keep the studio.
+// shortcut: the free camera only works in the world, give it to the camera of the studio if the birth in Vault 101 needs it.
 static void SetCameraMode(RaceSexMenu* menu, bool on) {
     static struct { float start[3], end[3], zoomTarget, zoom, rotate[3][3]; } before;
     cameraMode = on;
@@ -1150,12 +1133,14 @@ static void __fastcall OnCreateLists(RaceSexMenu* menu, void*, int context) {
     Option* option = AddOption(menu->lists[2], "Reset all sliders", kResetAll);
     resetAll = option ? option->tile : 0;
     AddMoreSliders(menu);
-    cameraReady = cameraMode = atBirth = false;
+    cameraReady = cameraMode = false;
     view = context < 2;  // the barber and surgeon start with a face list
     placedHeight = -1;
     PlaceCharacter(menu);
     menu->zoom = menu->zoomTarget = ViewZoom();
-    SetFloat(menu->root, kUser7, (float)context, true);
+    atBirth = IsAtBirth();
+    if (atBirth) Log("birth in Vault 101: keeps the studio");
+    SetFloat(menu->root, kUser7, atBirth ? -1 : (float)context, true);
 }
 
 // Opens the next visible tab in one direction. Returns false if there is none.
@@ -1177,11 +1162,13 @@ static bool ChangeTab(RaceSexMenu* menu, int step) {
     return false;
 }
 
+static bool HasBarButtons(RaceSexMenu* menu) { return !atBirth && CurrentList(menu) < 20; }  // like in bar_button.xml
+
 static void __fastcall OnClick(RaceSexMenu* menu, void*, int id, Tile* tile) {
     if (id == kCameraID) {
-        if (CurrentList(menu) < 20 && menu->scene && !menu->active) SetCameraMode(menu, !cameraMode);
+        if (HasBarButtons(menu) && menu->scene && !menu->active) SetCameraMode(menu, !cameraMode);
     } else if (id == kLightID) {
-        if (CurrentList(menu) < 20) lampLevel = (lampLevel + 1) % ARRAYSIZE(kLampStrength);
+        if (HasBarButtons(menu)) lampLevel = (lampLevel + 1) % ARRAYSIZE(kLampStrength);
     } else if (cameraMode && id != kGrabID) return;  // a key for something on the hidden panel
     else if (tile && id >= kFirstTabID && id < kFirstTabID + kNumTabs) SetActiveList(menu, (int)GetFloat(tile, kUser0));
     else if (id == kResetID) ResetSlider(menu);
@@ -1210,7 +1197,7 @@ static bool __fastcall OnGamepad(RaceSexMenu* menu, void*, int button, float val
         OnClick(menu, 0, kCameraID, 0);
         return true;
     }
-    if (top && button == kYButton && CurrentList(menu) < 20) {
+    if (top && button == kYButton && HasBarButtons(menu)) {
         OnClick(menu, 0, kLightID, 0);
         return true;
     }
