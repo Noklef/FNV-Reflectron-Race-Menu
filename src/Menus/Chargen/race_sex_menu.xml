@@ -50,6 +50,18 @@
 		<height> <copy src="io()" trait="_bottom"/> <sub src="io()" trait="_top"/> <sub> 136 </sub> </height>
 		<locus> &true; </locus>
 
+		<image name="RSM_projector">	<!-- the scan lines of the gene projector, over the character and behind the panel -->
+			<filename> Interface\Reflectron\projector.dds </filename>
+			<zoom> &scale; </zoom>
+			<visible> <copy src="io()" trait="user7"/> <eq> -1 </eq> </visible>
+			<systemcolor> <copy src="io()" trait="systemcolor"/> </systemcolor>
+			<depth> 0 </depth>
+			<x> 0 </x>
+			<y> <copy src="io()" trait="_top"/> </y>
+			<width> <copy src="io()" trait="_width"/> </width>
+			<height> <copy src="io()" trait="_bottom"/> <sub src="io()" trait="_top"/> </height>
+		</image>
+
 		<!-- ===== BACKGROUND TEXTURE ===== -->
 		<image name="RSM_Background">
 			<filename> solid.dds </filename>

@@ -41,6 +41,15 @@ function buildLights() {
   ]);
 }
 
+// White lines that only differ in alpha. The menu stretches them over the screen and gives them the HUD colour.
+function buildScanLines() {
+  const width = 4, height = 1024, lines = 128, header = Buffer.alloc(128);
+  header.write('DDS ');
+  for (const [at, v] of [[4, 124], [8, 0x100f], [12, height], [16, width], [20, width * 4], [76, 32], [80, 0x41], [88, 32], [92, 0xff0000], [96, 0xff00], [100, 0xff], [104, 0xff000000], [108, 0x1000]]) header.writeUInt32LE(v, at);
+  const alpha = y => Math.round(255 * (0.03 + 0.08 * (0.5 + 0.5 * Math.sin(2 * Math.PI * y * lines / height))));
+  return cat(header, ...Array.from({ length: height }, (_, y) => Buffer.alloc(width * 4, u8(255, 255, 255, alpha(y)))));
+}
+
 function buildScreen() {
   const x = HALF_VIEW / MODEL_SCALE * OVERSCAN, z = x * ASPECT;
   const each = (...v) => cat(...[0, 1, 2, 3].map(() => f32(...v)));
@@ -76,12 +85,13 @@ const screen = buildScreen(), stage = path.join(root, 'build/stage'), zip = path
 check(screen);
 fs.rmSync(stage, { recursive: true, force: true });
 fs.cpSync(path.join(root, 'src'), stage, { recursive: true });
-for (const dir of ['Meshes/Terminals', 'Shaders/Loose', 'NVSE/Plugins']) fs.mkdirSync(path.join(stage, dir), { recursive: true });
+for (const dir of ['Textures/Interface/Reflectron', 'Meshes/Terminals', 'Shaders/Loose', 'NVSE/Plugins']) fs.mkdirSync(path.join(stage, dir), { recursive: true });
 // TTW_ShowGeneProjector (Vault 101) opens the menu with RaceSexInterface01
 for (const name of ['NV_reflectron_UI', 'BarberInterface01', 'PlasticSurgeryInterface01', 'RaceSexInterface01']) fs.writeFileSync(path.join(stage, `Meshes/Terminals/${name}.NIF`), screen);
 fs.writeFileSync(path.join(stage, 'Meshes/Terminals/PlayerFaceLights01.NIF'), buildLights());
+fs.writeFileSync(path.join(stage, 'Textures/Interface/Reflectron/projector.dds'), buildScanLines());
 execFileSync(FXC, ['/nologo', '/T', 'ps_2_0', '/Fo', path.join(stage, 'Shaders/Loose/ISTV.pso'), path.join(root, 'shaders/ISTV.hlsl')]);
 fs.copyFileSync(path.join(root, 'build/plugin/Reflectron.dll'), path.join(stage, 'NVSE/Plugins/Reflectron.dll'));
 fs.rmSync(zip, { force: true });
-execFileSync('C:/Windows/System32/tar.exe', ['-a', '-cf', zip, '-C', stage, 'MCM', 'Menus', 'Meshes', 'Shaders', 'NVSE']);
+execFileSync('C:/Windows/System32/tar.exe', ['-a', '-cf', zip, '-C', stage, 'MCM', 'Menus', 'Meshes', 'Textures', 'Shaders', 'NVSE']);
 console.log(zip);
