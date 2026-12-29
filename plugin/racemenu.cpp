@@ -9,6 +9,8 @@
 struct NVSEInterface { UINT32 nvseVersion, runtimeVersion, editorVersion, isEditor; };  // first fields only
 struct PluginInfo { UINT32 infoVersion; const char* name; UINT32 version; };
 
+// ---- Calculations, also used by the self-test ----
+
 // Finds the call to target. Returns it, or 0 unless there is exactly one.
 static BYTE* FindCall(BYTE* code, DWORD size, DWORD target) {
     BYTE* found = 0;
@@ -33,7 +35,8 @@ static int TabList(int list) { return list >= 10 && list <= 18 ? 9 : list; }
 // A view is half the picture width at the character, and the height at the picture centre as a fraction of the body height.
 struct View { float halfWidth, centre; };
 static const View kNear = {22, 0.9f}, kFar = {60, 0.778f};    // the ends of the zoom range, for a body of kBodyHeight: the face, and head to waist
-static const float kWholeBody = 150;                          // half the picture width that shows it. Only camera mode goes that far, up to twice this
+// Half the picture width that shows the whole body. Only camera mode goes that far, up to twice this.
+static const float kWholeBody = 150;
 static const float kBodyHeight = 128;
 static const float kFaceZoom = 0.42f, kBodyZoom = 1;          // one wheel step is 0.125
 static const float kLens = 0.5f;                              // half the picture width at distance 1
@@ -207,6 +210,8 @@ static void MoveLastBelow(OptionList* list, int control) {
     last->option = moved;
 }
 
+// ---- Self-test, only in selftest.exe ----
+
 #ifdef SELFTEST
 #include <stdlib.h>
 static void Check(bool ok, const char* what) { if (!ok) { printf("FAILED: %s\n", what); exit(1); } }
@@ -341,6 +346,9 @@ int main() {
     puts("selftest ok");
 }
 #else
+
+// ---- Layouts, functions and variables of the game ----
+
 struct Object {  // NiAVObject. A place in the scene
     void** vtable;
     LONG owners;
@@ -351,9 +359,12 @@ struct Object {  // NiAVObject. A place in the scene
     float worldRotate[3][3], worldTranslate[3];
 };
 struct Frustum { float left, right, top, bottom, nearPlane, farPlane; bool ortho; };
-struct Camera { BYTE pad00[0x68]; float rotate[3][3], translate[3]; BYTE pad98[0xDC - 0x98]; Frustum frustum; };  // rotate and translate are in the world
-struct RenderedMenu { BYTE pad00[0x100]; Object* scene; Camera* camera; Object *lights, *worldParent; float worldPlace[3], worldRotate[3][3]; };  // the last three: where the character was
-struct Light { BYTE pad00[4]; LONG owners; BYTE pad08[0x58 - 0x08]; float place[3]; BYTE pad64[0xC4 - 0x64]; float strength, ambient[3], colour[3], radius; };  // NiPointLight
+// NiCamera. rotate and translate are in the world.
+struct Camera { BYTE pad00[0x68]; float rotate[3][3], translate[3]; BYTE pad98[0xDC - 0x98]; Frustum frustum; };
+// FORenderedMenuRaceSex. The last three are where the character was in the world.
+struct RenderedMenu { BYTE pad00[0x100]; Object* scene; Camera* camera; Object *lights, *worldParent; float worldPlace[3], worldRotate[3][3]; };
+// NiPointLight
+struct Light { BYTE pad00[4]; LONG owners; BYTE pad08[0x58 - 0x08]; float place[3]; BYTE pad64[0xC4 - 0x64]; float strength, ambient[3], colour[3], radius; };
 struct Setting { void* vtable; float value; const char* name; };
 struct FormList { void* form; FormList* next; };
 struct SceneGraph { BYTE pad00[0xAC]; Camera* camera; };
@@ -402,8 +413,10 @@ static_assert(offsetof(RaceSexMenu, back) == 0x88 && offsetof(RaceSexMenu, start
 
 enum { kY = 0xFA2, kID = 0xFAA, kVisible = 0xFA3, kString = 0xFC4, kHeight = 0xFB0, kClickSound = 0xFCB, kUser0 = 0x1004, kUser3 = 0x1007, kUser4 = 0x1008, kUser5 = 0x1009, kUser6 = 0x100A, kUser7 = 0x100B, kUser8 = 0x100C, kUser9 = 0x100D };
 enum { kFirstTabID = 200, kNumTabs = 9, kGrabID = 1, kResetID = 210, kUndoID = 211, kCameraID = 212, kLightID = 213 };
-enum { kMale = 21, kFemale = 22, kRace = 23, kPreset = 24, kAge = 26, kHairPreset = 29, kRed = 30, kBlue = 32, kShape = 34, kTone = 35, kResetAll = 36 };  // option types. The last one is ours
-enum { kRight = 3, kLeft = 4, kStart = 5, kBack = 6, kB = 10, kX = 11, kYButton = 12, kLT = 13, kRT = 14 };  // the game sends Shift + Left / Right as LT / RT
+// Option types. The last one is ours.
+enum { kMale = 21, kFemale = 22, kRace = 23, kPreset = 24, kAge = 26, kHairPreset = 29, kRed = 30, kBlue = 32, kShape = 34, kTone = 35, kResetAll = 36 };
+// Buttons. The game sends Shift + Left / Right as LT / RT.
+enum { kRight = 3, kLeft = 4, kStart = 5, kBack = 6, kB = 10, kX = 11, kYButton = 12, kLT = 13, kRT = 14 };
 enum { kPauseMenu = 0x3F5, kRaceMenu = 0x40C };  // menu numbers
 enum { kFramesToSettle = 10 };
 enum { kDoClick = 3, kDoStillDown = 8, kDoIdle = 11, kDoGamepad = 14 };  // vtable slots
@@ -473,11 +486,13 @@ static const auto PlayGroup = (void*(__thiscall*)(void*, WORD, int, int, int))0x
 static const auto LoadIdle = (void(__thiscall*)(void*, void*, void*, int))0x00498030;  // Animation::SpecialIdleReplace. The game seats actors with it
 static const auto AddLoadedIdle = (bool(__thiscall*)(void*))0x00498170;
 static const auto GetStage = (bool(__cdecl*)(void*, void* quest, void*, double*))0x0059E420;  // Script::GetStageConditionFunction
-static const auto HasFreeSeat = (bool(__thiscall*)(void*, bool))0x00568260;  // TESObjectREFR::HasFreeMarker, true = also seats that someone is on the way to
+// TESObjectREFR::HasFreeMarker, true = also seats that someone is on the way to
+static const auto HasFreeSeat = (bool(__thiscall*)(void*, bool))0x00568260;
 static const auto LookupForm = (void*(__cdecl*)(DWORD))0x004839C0;
 static const auto ProcessLighting = (void(__thiscall*)(void*))0x00B5FD60;  // ShadowSceneNode::ProcessQueuedLights
 static const auto CreateLight = (Light*(__cdecl*)())0x00A7D6E0;                 // NiPointLight::CreateObject
-static const auto AddLight = (void*(__thiscall*)(void*, Light*, bool))0x00B5C940;  // these four only queue the work for ProcessLighting
+// AddLight, MoveLight and RemoveLight only queue the work for ProcessLighting.
+static const auto AddLight = (void*(__thiscall*)(void*, Light*, bool))0x00B5C940;
 static const auto GetLight = (void*(__thiscall*)(void*, Light*))0x00B5B4A0;
 static const auto MoveLight = (void(__thiscall*)(void*, void*))0x00B5D270;       // ShadowSceneNode::UpdateLight, takes what GetLight returns
 static const auto RemoveLight = (void(__thiscall*)(void*, Light*))0x00B5EED0;
@@ -517,6 +532,8 @@ static void(__thiscall* DoStillDown)(RaceSexMenu*, int, Tile*);
 static void(__thiscall* DoIdle)(RaceSexMenu*);
 static bool(__thiscall* DoGamepad)(RaceSexMenu*, int, float);
 
+// ---- Log and memory ----
+
 static void Log(const char* text) {
     static const char* mode = "w";
     FILE* f;
@@ -533,6 +550,8 @@ static void Write(void* address, DWORD value) {
     VirtualProtect(address, 4, old, &old);
     FlushInstructionCache(GetCurrentProcess(), address, 4);
 }
+
+// ---- Screen, camera and character ----
 
 // Makes the Screen quad fill the view, for the current FOV and for all contexts.
 static void FitScreen() {
@@ -559,7 +578,8 @@ static float background[3] = {0.045f, 0.052f, 0.048f};  // the studio behind the
 static struct Session {
     bool animate;            // the MCM settings
     float guiScale;
-    bool atBirth;            // in Vault 101 the father shows a picture of the grown-up player on the gene projector, so the menu keeps the dark studio
+    // In Vault 101 the father shows a picture of the grown-up player on the gene projector, so the menu keeps the dark studio.
+    bool atBirth;
     bool cameraReady;
     int view;                // 1 = body, 0 = face
     float placedHeight = -1; // the height for which the character was placed last, or -1
@@ -578,7 +598,8 @@ static struct Session {
 
 // At Doc Mitchell's the player sits on the bed, but the game only animates the first-person camera for that. The body stands next to the bed.
 static const float kBedside[3] = {2257.04f, 2318.22f, 7360};  // VCG01PlayerStartMarkerREF
-static const float kSeat[3] = {28, 28, 4};                    // from there to the edge of the bed, in world directions. The mattress is 4 higher than a chair
+// From there to the edge of the bed, in world directions. The mattress is 4 higher than a chair.
+static const float kSeat[3] = {28, 28, 4};
 static const float kSitDrop = 31.4f;                          // how much lower the head is than that of a standing character
 
 // The chair of the barber in front of the player, if nobody sits in it.
@@ -680,6 +701,8 @@ static void UpdateView(RaceSexMenu* menu, int list) {
     Update(rendered->lights);
 }
 
+// ---- World picture ----
+
 // NiNode::AttachChild, which also takes the child away from its old parent.
 static void Attach(Object* parent, Object* child) { ((void(__thiscall*)(Object*, Object*, bool))parent->vtable[0x37])(parent, child, true); }
 
@@ -704,7 +727,8 @@ static void UpdateLamp(const float place[3], const float rotate[3][3]) {
         lamp->radius = kLampRadius;
     }
     SetStrength(lamp, kLampStrength[lampLevel]);
-    for (int i = 0; i < 3; i++) lamp->place[i] = place[i] + rotate[i][1] * kLampDistance;  // the second column is the direction in which the character looks
+    // The second column is the direction in which the character looks.
+    for (int i = 0; i < 3; i++) lamp->place[i] = place[i] + rotate[i][1] * kLampDistance;
     lamp->place[2] += (session.placedHeight > 0 ? session.placedHeight : kBodyHeight) * kNear.centre - (session.sitting ? kSitDrop : 0);
     Update(lamp);
     if (void* added = GetLight(world, lamp)) MoveLight(world, added);
@@ -767,7 +791,7 @@ static void DrawFrom(Camera* camera) {
 
 // Puts the character in the world and draws the world as seen by a camera in front of it. In the menu the character turns in front of a
 // fixed camera. Here the whole studio turns the other way, so the character keeps its direction and the camera goes around it.
-// The camera goes through walls and the ground. That is accepted, so there is no check for it.
+// The camera goes through walls and the ground on purpose, so nothing stops it.
 static void DrawWorld(RaceSexMenu* menu) {
     session.inWorld = false;
     if (session.atBirth || session.failedPictures >= 60) return;
@@ -877,7 +901,8 @@ static void __fastcall OnDrawTiles(void* rendered, void*, void* target, int clea
         if (from && to && SUCCEEDED(to->GetDevice(&device))) {
             from->GetDesc(&worldSize);
             to->GetDesc(&size);
-            const RECT visible = {0, (LONG)size.Height / 8, (LONG)size.Width, (LONG)size.Height * 7 / 8};  // the picture is 4:3, the screen shows 16:9 of it
+            // The picture is 4:3, the screen shows 16:9 of it.
+            const RECT visible = {0, (LONG)size.Height / 8, (LONG)size.Width, (LONG)size.Height * 7 / 8};
             result = device->StretchRect(from, 0, to, &visible, D3DTEXF_LINEAR);
             device->Release();
         }
@@ -886,7 +911,8 @@ static void __fastcall OnDrawTiles(void* rendered, void*, void* target, int clea
         static HRESULT logged = S_FALSE;
         if (result != logged) {
             char text[96];
-            sprintf_s(text, "world picture: %08X, %u x %u shown on %u x %u", (DWORD)(logged = result), worldSize.Width, worldSize.Height, size.Width, size.Height);  // 0 = shown
+            // The first number is the result, 0 = shown.
+            sprintf_s(text, "world picture: %08X, %u x %u shown on %u x %u", (DWORD)(logged = result), worldSize.Width, worldSize.Height, size.Width, size.Height);
             Log(text);
         }
         if (SUCCEEDED(result)) picture = world;
@@ -908,6 +934,8 @@ static void __fastcall OnCloseRendered(RenderedMenu* rendered) {
     CloseRendered(rendered);
     Log("closed");
 }
+
+// ---- Animation and camera mode ----
 
 // lStewieAl's Tweaks (bImprovedRaceMenu) raises the zoom limit from 1, for the original view. It writes "push [its limit]" in two places.
 static void LimitZoom() {
@@ -976,7 +1004,8 @@ static void SetCameraMode(RaceSexMenu* menu, bool on) {
         before.zoomTarget = menu->zoomTarget;
         before.zoom = menu->zoom;
         const float *place = menu->scene->translate, width = place[1] * kLens;
-        session.freeView = {width, width, 0, -place[2] - (session.sitting ? kSitDrop : 0), 0};  // without the panel, the character stands in the middle
+        // Without the panel, the character stands in the middle.
+        session.freeView = {width, width, 0, -place[2] - (session.sitting ? kSitDrop : 0), 0};
         return;
     }
     memcpy(menu->start, before.start, sizeof before.start);
@@ -1039,6 +1068,8 @@ static void HookPanning() {
     *(DWORD*)&previousUpdate = target;
     Write(call + 1, (DWORD)&OnUpdate - (DWORD)(call + 5));
 }
+
+// ---- Reset and undo ----
 
 static History history;
 
@@ -1188,6 +1219,8 @@ static void Undo(RaceSexMenu* menu) {
     for (OptionList* list : menu->lists) UpdateSelection(list);
 }
 
+// ---- Opening the menu ----
+
 // The face controls of the game (facegen\si.ctl) that its own menu leaves out, by their number in that file.
 // Not here: shape 10, 34 and 51, which do nearly the same as others, and tone 20 and 21, the colour of the eyes, which has no visible effect.
 static const struct { int list, type, control, after; const char* name; } kMoreSliders[] = {  // after = the control it goes below
@@ -1252,6 +1285,8 @@ static void __fastcall OnCreateLists(RaceSexMenu* menu, void*, int context) {
     if (session.atBirth) Log("birth in Vault 101: keeps the studio");
     SetFloat(menu->root, kUser7, session.atBirth ? -1 : (float)context, true);
 }
+
+// ---- Input and updates of the menu ----
 
 // Opens the next visible tab in one direction. Returns false if there is none.
 static bool ChangeTab(RaceSexMenu* menu, int step) {
@@ -1359,6 +1394,8 @@ static void __fastcall OnIdle(RaceSexMenu* menu, void*) {
     UpdateView(menu, list);
     session.idleThread = GetCurrentThreadId();
 }
+
+// ---- Loading the plugin ----
 
 // The mouse half of the screen split in the original ISTV shader: while the race menu (0x40C) is open, FORenderedMenu::Pick
 // maps the cursor into the enlarged panel (u * 0.63 + 0.37, v * 0.65 + 0.34). Our shader has no split, so Pick must not do it.
