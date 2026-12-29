@@ -1089,9 +1089,11 @@ static void ClickOption(RaceSexMenu* menu, int list, int type, const void* data)
 
 static void Undo(RaceSexMenu* menu) {
     static Step step;
-    if (menu->active || CurrentList(menu) >= 20 || !history.Undo(step)) return;
+    if (menu->active || CurrentList(menu) >= 20) return;
     const Look& look = step.look;
-    if (GetRace(menu->npc) != look.race && !FindOption(menu->lists[1], kRace, look.race)) return;  // a race that the menu does not offer
+    do {  // skips the steps with a race that the menu does not offer
+        if (!history.Undo(step)) return;
+    } while (GetRace(menu->npc) != look.race && !FindOption(menu->lists[1], kRace, look.race));
     if (GetSex(menu->npc) != look.sex) ClickOption(menu, 0, look.sex == 1 ? kFemale : kMale, 0);
     if (GetRace(menu->npc) != look.race) ClickOption(menu, 1, kRace, look.race);
 
