@@ -706,6 +706,7 @@ static void LimitZoom() {
 
 // FORenderedMenuRaceSex::OnIdle -> Actor::UpdateAnimationMovement.
 static void __fastcall OnAnimate(void* player, void*, void* animation, float time) {
+    if (IsMenuVisible(0x3F5, 0)) return;  // the pause menu on top. The character keeps the pose
     if (framesToSettle) framesToSettle--;
     else if (!animate) return;
     // The character stands in a scene of its own, but foot placement still lowers it to fit the ground in the world, such as a slope.
