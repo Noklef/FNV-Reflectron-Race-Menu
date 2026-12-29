@@ -32,10 +32,10 @@ static int TabList(int list) { return list >= 10 && list <= 18 ? 9 : list; }
 // How the character is framed. The menu space is 1280 x 960, of which y 120..840 is visible.
 // A view is half the picture width at the character, and the height at the picture centre as a fraction of the body height.
 struct View { float halfWidth, centre; };
-static const View kNear = {22, 0.9f}, kFar = {150, 0.49f};    // the ends of the zoom range, for a body of kBodyHeight
+static const View kNear = {22, 0.9f}, kFar = {60, 0.778f};    // the ends of the zoom range, for a body of kBodyHeight: the face, and head to waist
+static const float kWholeBody = 150;                          // half the picture width that shows it. Only camera mode goes that far, up to twice this
 static const float kBodyHeight = 128;
-static const float kFaceZoom = 0.125f, kBodyZoom = 1;         // one wheel step is 0.125
-static const float kWaistZoom = 0.3f;                          // where the range ends at the barber and surgeon, who only change the head
+static const float kFaceZoom = 0.42f, kBodyZoom = 1;          // one wheel step is 0.125
 static const float kLens = 0.5f;                              // half the picture width at distance 1
 static const float kShift = (830 - 640) / 640.0f;             // x 380..1280 is free, so the character stands at x 830
 
@@ -61,7 +61,7 @@ struct FreeView {
     float halfWidth, wantedWidth;  // half the picture width at the character, now and after the zoom
     float side, height, pitch;     // the character is this far right of the centre, the point is this high, the camera looks down by this angle
 
-    void Zoom(float steps) { wantedWidth = min(max(wantedWidth * powf(0.85f, steps), kNear.halfWidth), 2 * kFar.halfWidth); }
+    void Zoom(float steps) { wantedWidth = min(max(wantedWidth * powf(0.85f, steps), kNear.halfWidth), 2 * kWholeBody); }
 
     // x and y are in menu units and the character follows them.
     void Move(float x, float y) {
@@ -71,7 +71,7 @@ struct FreeView {
 
     // Keeps the character near the picture and the camera above the feet.
     void Limit(float lens) {
-        side = min(max(side, -kFar.halfWidth), kFar.halfWidth);
+        side = min(max(side, -kWholeBody), kWholeBody);
         height = min(max(height, 0), 1.2f * kBodyHeight);
         const float lowest = asinf(min(max((10 - height) * lens / halfWidth, -1), 1));
         pitch = min(max(pitch, max(lowest, -1.2f)), 1.2f);
@@ -215,7 +215,7 @@ int main() {
     Check(TabList(9) == 9 && TabList(10) == 9 && TabList(18) == 9 && TabList(19) == 19, "tab of a list");
     // A point of the body, as a fraction of its height, must be in the free area between the bars (y 172..796).
     const struct { float zoom, low, high; const char* what; } views[] = {
-        {0, 0.836f, 0.97f, "chin to hair, nearest"}, {kFaceZoom, 0.75f, 0.985f, "shoulders to hair"}, {kWaistZoom, 0.56f, 0.985f, "waist to hair"}, {kBodyZoom, -0.03f, 1.04f, "boots to hat"}};
+        {0, 0.836f, 0.97f, "chin to hair, nearest"}, {kFaceZoom, 0.75f, 0.985f, "shoulders to hair"}, {kBodyZoom, 0.56f, 0.985f, "waist to hair"}};
     for (const auto& v : views) {
         const float half = kNear.halfWidth + (kFar.halfWidth - kNear.halfWidth) * v.zoom, centre = kNear.centre + (kFar.centre - kNear.centre) * v.zoom;
         const float top = 480 - (v.high - centre) * kBodyHeight / half * 640, bottom = 480 - (v.low - centre) * kBodyHeight / half * 640;
@@ -485,7 +485,6 @@ static void FitScreen() {
 static float background[3] = {0.045f, 0.052f, 0.048f};  // the studio behind the character
 static bool cameraReady;
 static int view;  // 1 = body, 0 = face
-static float zoomRange;     // the part of the zoom range that this menu uses
 static float placedHeight;  // the height for which the character was placed last, or -1
 static bool animate;        // the MCM setting
 static bool cameraMode;
@@ -503,7 +502,7 @@ static bool IsAtBed(const float place[3]) {
     return fabsf(place[0] - kBedside[0]) < 1 && fabsf(place[1] - kBedside[1]) < 1 && fabsf(place[2] - kBedside[2]) < 1;
 }
 
-static float ViewZoom() { return view ? kBodyZoom : kFaceZoom / zoomRange; }
+static float ViewZoom() { return view ? kBodyZoom : kFaceZoom; }
 
 // Sets where the character stands. Returns false if its height did not change, because lStewieAl's Tweaks pans the view with the same values.
 static bool PlaceCharacter(RaceSexMenu* menu) {
@@ -511,8 +510,7 @@ static bool PlaceCharacter(RaceSexMenu* menu) {
     if (height == placedHeight) return false;
     placedHeight = height;
     const float scale = height > 0 ? height / kBodyHeight : 1;
-    const View farthest = {kNear.halfWidth + (kFar.halfWidth - kNear.halfWidth) * zoomRange, kNear.centre + (kFar.centre - kNear.centre) * zoomRange};
-    const float start[3] = {0, kNear.halfWidth * scale / kLens, -kNear.centre}, end[3] = {0, farthest.halfWidth * scale / kLens, -farthest.centre};
+    const float start[3] = {0, kNear.halfWidth * scale / kLens, -kNear.centre}, end[3] = {0, kFar.halfWidth * scale / kLens, -kFar.centre};
     memcpy(menu->start, start, sizeof start);
     memcpy(menu->end, end, sizeof end);
     return true;
@@ -1086,7 +1084,6 @@ static void __fastcall OnCreateLists(RaceSexMenu* menu, void*, int context) {
     AddMoreSliders(menu);
     cameraReady = cameraMode = false;
     view = context < 2;  // the barber and surgeon start with a face list
-    zoomRange = view ? 1 : kWaistZoom;
     placedHeight = -1;
     PlaceCharacter(menu);
     menu->zoom = menu->zoomTarget = ViewZoom();
