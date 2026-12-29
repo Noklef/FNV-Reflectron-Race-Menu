@@ -413,6 +413,7 @@ static const auto GetPlayer3D = (Object*(__thiscall*)(void*, bool))0x00950BB0;  
 static const auto IsHidden = (bool(__thiscall*)(Object*))0x00456610;
 static const auto SetHidden = (void(__thiscall*)(Object*, bool))0x00450F90;
 static const auto QueueLighting = (void(__thiscall*)(void*, Object*, bool))0x00B5D9F0;
+static const auto ProcessLighting = (void(__thiscall*)(void*))0x00B5FD60;  // ShadowSceneNode::ProcessQueuedLights
 static const auto UpdateCameraMatrix = (void(__thiscall*)(Camera*))0x00A70BA0;
 static const auto GetTextures = (void*(__cdecl*)())0x004A0EA0;  // BSTextureManager
 static const auto GetRenderer = (void*(__cdecl*)())0x0043C4B0;
@@ -590,7 +591,9 @@ static void DrawWorld(RaceSexMenu* menu) {
         sprintf_s(text, "in world: character at %g %g %g, wanted %g %g %g, lens %g", place[0], place[1], place[2], wanted[0], wanted[1], wanted[2], camera->frustum.right);
         Log(text);
     }
-    QueueLighting(GetSceneNode(0), GetPlayer3D(player, false), false);  // the menu keeps giving the character the lights of the studio
+    // A zoom or a new face gives the character the lights of the studio, which do not reach it here. Without the second call it is black for a frame.
+    QueueLighting(GetSceneNode(0), GetPlayer3D(player, false), false);
+    ProcessLighting(GetSceneNode(0));
     const float lens = camera->frustum.right;
     if (cameraMode) {
         float look[3][3];
