@@ -845,6 +845,7 @@
 							<div>
 								<copy src="parent()" trait="user3"/>	<!-- high value -->
 								<sub src="parent()" trait="user2"/>		<!-- low value  -->
+								<max> 1 </max>	<!-- a single preset has equal bounds -->
 							</div>
 							<max> 0 </max>
 							<min> 1 </min>
