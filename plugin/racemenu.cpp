@@ -590,7 +590,7 @@ static struct Session {
     void* seated;            // the animation that got the sitting pose
     Reference* chair;        // the barber chair in which the character sits, or 0
     bool inWorld;            // the world picture is ready
-    int failedPictures;      // world pictures in a row that did not reach the menu. After 60 the menu keeps the studio until it opens again
+    bool copyFailed;         // switch to the studio at the next main-thread update
     DWORD idleThread;        // the thread that updated the menu in this frame. It is a worker thread while the game is not paused
     Start start;             // what the reset controls go back to: the character at the opening, or after the last new sex, race or preset
     Tile* resetAll;
@@ -796,7 +796,7 @@ static void DrawFrom(Camera* camera) {
 // The camera goes through walls and the ground on purpose, so nothing stops it.
 static void DrawWorld(RaceSexMenu* menu) {
     session.inWorld = false;
-    if (!session.worldEnabled || session.failedPictures >= 60) return;
+    if (!session.worldEnabled) return;
     RenderedMenu* rendered = GetRenderedMenu(GetInterface());
     Camera* camera = theSceneGraph ? theSceneGraph->camera : 0;
     Object *scene = menu->scene, *body = GetPlayer3D(thePlayer, false);
@@ -881,9 +881,30 @@ static void ReturnToStudio(RaceSexMenu* menu) {
     Log("no world picture: back to the studio");
 }
 
+static void SetCameraMode(RaceSexMenu* menu, bool on);
+
+static void StopWorldView() {
+    if (session.sitting) {
+        if (Animation* animation = GetAnimation(thePlayer, false)) PlayGroup(animation, 0, 1, -1, -1);
+        session.framesToSettle = kFramesToSettle * 6;
+    }
+    session.sitting = false;
+    session.chair = 0;
+    if (lamp && session.worldEnabled) RemoveLight(GetSceneNode(0), lamp);
+    session.worldEnabled = false;
+    session.inWorld = false;
+    session.copyFailed = false;
+}
+
 // Main::OnIdle -> Main::Swap, on the main thread. The wait menu of the game also draws its world picture at this point.
 static void __fastcall OnSwap(void* main) {
     if (session.idleThread == GetCurrentThreadId() && theMenu) {
+        if (session.copyFailed) {
+            // The studio picture was already rendered when the copy failed. Retry on the next opening.
+            StopWorldView();
+            if (session.cameraMode) SetCameraMode(theMenu, false);
+            SetFloat(theMenu->root, kUser3, -1, true);
+        }
         DrawWorld(theMenu);
         if (!session.inWorld) ReturnToStudio(theMenu);
     }
@@ -920,20 +941,16 @@ static void __fastcall OnDrawTiles(void* rendered, void*, void* target, int clea
         }
         if (SUCCEEDED(result)) picture = world;
     }
-    if (session.inWorld) session.failedPictures = world && picture == world ? 0 : session.failedPictures + 1;
+    if (session.inWorld && (!world || picture != world)) session.copyFailed = true;
     DrawTiles(rendered, target, clear, picture);
     if (world) ReturnTexture(GetTextures(), world);
 }
 
 // The game takes the character out of the studio when the menu closes, so the scene must be there.
 static void __fastcall OnCloseRendered(RenderedMenu* rendered) {
-    session.inWorld = false;
     session.idleThread = 0;
     if (rendered->scene && rendered->scene->parent != GetSceneNode(3)) Attach(GetSceneNode(3), rendered->scene);
-    if (session.sitting) PlayGroup(GetAnimation(thePlayer, false), 0, 1, -1, -1);  // stands again
-    session.sitting = false;
-    session.chair = 0;
-    if (lamp) RemoveLight(GetSceneNode(0), lamp);
+    StopWorldView();
     CloseRendered(rendered);
     Log("closed");
 }
@@ -1000,6 +1017,7 @@ static void SetCameraMode(RaceSexMenu* menu, bool on) {
     static struct { float start[3], end[3], zoomTarget, zoom, rotate[3][3]; } before;
     session.cameraMode = on;
     SetFloat(menu->root, kUser3, on, true);
+    if (!menu->scene) return;  // the scene may have gone away during fallback
     if (on) {
         memcpy(before.start, menu->start, sizeof before.start);
         memcpy(before.end, menu->end, sizeof before.end);
