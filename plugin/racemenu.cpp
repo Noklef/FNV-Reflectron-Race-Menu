@@ -215,12 +215,57 @@ static void MoveLastBelow(OptionList* list, int control) {
     last->option = moved;
 }
 
+static void Log(const char* text);
+
+static void LogWriteError(const char* action, void* address) {
+    const DWORD error = GetLastError();
+    char text[96];
+    sprintf_s(text, "%s failed at %p (Windows error %lu)", action, address, error);
+    Log(text);
+}
+
+struct Patch { void* address; DWORD value; };
+
+// Obtain access to the entire group before writing anything. Restore in reverse order
+// because several addresses can share a page. Once installed, hooks require the DLL to stay loaded.
+template<size_t N> static bool WriteAll(const Patch (&changes)[N]) {
+    DWORD old[N];
+    size_t count = 0;
+    for (const Patch& change : changes) {
+        if (!VirtualProtect(change.address, sizeof(DWORD), PAGE_EXECUTE_READWRITE, &old[count])) {
+            LogWriteError("VirtualProtect", change.address);
+            break;
+        }
+        ++count;
+    }
+    const bool installed = count == N;
+    if (installed)
+        for (const Patch& change : changes) memcpy(change.address, &change.value, sizeof(DWORD));
+    while (count) {
+        void* address = changes[--count].address;
+        DWORD ignored;
+        if (!VirtualProtect(address, sizeof(DWORD), old[count], &ignored)) LogWriteError("restore protection", address);
+        if (installed && !FlushInstructionCache(GetCurrentProcess(), address, sizeof(DWORD))) LogWriteError("flush cache", address);
+    }
+    return installed;
+}
+
 // ---- Self-test, only in selftest.exe ----
 
 #ifdef SELFTEST
 #include <stdlib.h>
+static bool writeError;
+static void Log(const char*) { writeError = true; }
 static void Check(bool ok, const char* what) { if (!ok) { printf("FAILED: %s\n", what); exit(1); } }
 int main() {
+    DWORD* page = (DWORD*)VirtualAlloc(nullptr, 8, MEM_COMMIT | MEM_RESERVE, PAGE_READONLY);
+    Check(page != nullptr, "allocate test page");
+    Check(!WriteAll({{page, 1}, {nullptr, 2}}) && writeError && !page[0], "failed group writes nothing");
+    writeError = false;
+    Check(WriteAll({{page, 1}, {page + 1, 2}}) && !writeError && page[0] == 1 && page[1] == 2, "write two values on one page");
+    MEMORY_BASIC_INFORMATION info;
+    Check(VirtualQuery(page, &info, sizeof info) && info.Protect == PAGE_READONLY, "restore page protection");
+    VirtualFree(page, 0, MEM_RELEASE);
     BYTE code[40];
     memset(code, 0x90, sizeof code);
     const DWORD target = 0x00702680;
@@ -554,12 +599,8 @@ static void Log(const char* text) {
     fclose(f);
 }
 
-static void Write(void* address, DWORD value) {
-    DWORD old;
-    VirtualProtect(address, 4, PAGE_EXECUTE_READWRITE, &old);
-    *(DWORD*)address = value;
-    VirtualProtect(address, 4, old, &old);
-    FlushInstructionCache(GetCurrentProcess(), address, 4);
+static bool Write(void* address, DWORD value) {
+    return WriteAll({{address, value}});
 }
 
 // ---- Screen, camera and character ----
@@ -875,7 +916,10 @@ static void HookPauseEffect() {
     if (*call != 0xE8) return Log("the world stays blurred: the game code is not as expected");
     if (!target || target == (DWORD)&OnGetPauseEffect) return;
     *(DWORD*)&GetPauseEffect = target;
-    Write(call + 1, (DWORD)&OnGetPauseEffect - (DWORD)(call + 5));
+    if (!Write(call + 1, (DWORD)&OnGetPauseEffect - (DWORD)(call + 5))) {
+        GetPauseEffect = nullptr;
+        return;
+    }
     char text[64];
     sprintf_s(text, "background effect: was chosen by %08X", target);  // 00718AB0 = the game
     Log(text);
@@ -1098,7 +1142,7 @@ static void HookPanning() {
     if (previousUpdate) return;  // once only, or two plugins that chain here call each other forever
     if (*call != 0xE8) return Log("another mod can still move the view with the right mouse button: the game code is not as expected");
     *(DWORD*)&previousUpdate = target;
-    Write(call + 1, (DWORD)&OnUpdate - (DWORD)(call + 5));
+    if (!Write(call + 1, (DWORD)&OnUpdate - (DWORD)(call + 5))) previousUpdate = nullptr;
 }
 
 // ---- Reset and undo ----
@@ -1439,13 +1483,6 @@ static void __fastcall OnIdle(RaceSexMenu* menu, void*) {
 // maps the cursor into the enlarged panel (u * 0.63 + 0.37, v * 0.65 + 0.34). Our shader has no split, so Pick must not do it.
 static bool __cdecl RaceMenuNotVisible(int, unsigned) { return false; }
 
-// Puts the hook in a vtable slot and returns what was there, so hooks of other plugins still run.
-static void* HookSlot(int slot, void* hook) {
-    void* previous = kVtable[slot];
-    Write(&kVtable[slot], (DWORD)hook);
-    return previous;
-}
-
 extern "C" __declspec(dllexport) bool NVSEPlugin_Query(const NVSEInterface* nvse, PluginInfo* info) {
     info->infoVersion = 1;
     info->name = "Reflectron";
@@ -1461,15 +1498,26 @@ extern "C" __declspec(dllexport) bool NVSEPlugin_Load(const NVSEInterface*) {
         Log("NOT active: the game code is not as expected. The category bar does not work and clicks miss.");
         return false;
     }
-    Write(visibleCall + 1, (DWORD)&RaceMenuNotVisible - (DWORD)(visibleCall + 5));
-    Write(createCall + 1, (DWORD)&OnCreateLists - (DWORD)(createCall + 5));
+    *(void**)&DoClick = kVtable[kDoClick];
+    *(void**)&DoStillDown = kVtable[kDoStillDown];
+    *(void**)&DoIdle = kVtable[kDoIdle];
+    *(void**)&DoGamepad = kVtable[kDoGamepad];
+    if (!WriteAll({{visibleCall + 1, (DWORD)&RaceMenuNotVisible - (DWORD)(visibleCall + 5)},
+                   {createCall + 1, (DWORD)&OnCreateLists - (DWORD)(createCall + 5)},
+                   {&kVtable[kDoClick], (DWORD)&OnClick}, {&kVtable[kDoStillDown], (DWORD)&OnDrag},
+                   {&kVtable[kDoIdle], (DWORD)&OnIdle}, {&kVtable[kDoGamepad], (DWORD)&OnGamepad}})) {
+        Log("NOT active: cannot install the menu hooks");
+        return false;
+    }
     // FORenderedMenuRaceSex::Draw has the background colour in its code.
     BYTE* colour[3];
     const float original[3] = {0.125f, 0.161f, 0.141f};
     for (int i = 0; i < 3; i++) colour[i] = FindConstant((BYTE*)0x007FE1F0, 743, original[i]);
-    if (colour[0] && colour[1] && colour[2])
-        for (int i = 0; i < 3; i++) Write(colour[i], *(float*)colour[i] == original[i] ? *(DWORD*)&background[i] : (DWORD)&background[i]);
-    else Log("background NOT changed: the game code is not as expected");
+    if (colour[0] && colour[1] && colour[2]) {
+        Patch colours[3];
+        for (int i = 0; i < 3; i++) colours[i] = {colour[i], *(float*)colour[i] == original[i] ? *(DWORD*)&background[i] : (DWORD)&background[i]};
+        WriteAll(colours);
+    } else Log("background NOT changed: the game code is not as expected");
     BYTE* copyCall = FindCall((BYTE*)0x007B4B50, 1582, 0x00603790);  // RaceSexMenu::SliderRelease -> TESNPC::CopyHeadData
     if (copyCall) Write(copyCall + 1, (DWORD)&OnCopyHeadData - (DWORD)(copyCall + 5));
     else Log("reset always goes back to the opening of the menu: the game code is not as expected");
@@ -1483,15 +1531,11 @@ extern "C" __declspec(dllexport) bool NVSEPlugin_Load(const NVSEInterface*) {
         *(DWORD*)&DrawTiles = 0x007FBA00;
         *(DWORD*)&CloseRendered = 0x007FDF40;
         *(DWORD*)&Swap = 0x0086FF70;
-        Write(swapCall + 1, (DWORD)&OnSwap - (DWORD)(swapCall + 5));
-        Write(tilesCall + 1, (DWORD)&OnDrawTiles - (DWORD)(tilesCall + 5));
-        Write(closeSlot, (DWORD)&OnCloseRendered);
-        worldHooksReady = true;
+        worldHooksReady = WriteAll({{swapCall + 1, (DWORD)&OnSwap - (DWORD)(swapCall + 5)},
+                                    {tilesCall + 1, (DWORD)&OnDrawTiles - (DWORD)(tilesCall + 5)},
+                                    {closeSlot, (DWORD)&OnCloseRendered}});
+        if (!worldHooksReady) Log("studio instead of the world: cannot install the rendering hooks");
     } else Log("studio instead of the world: the game code is not as expected");
-    *(void**)&DoClick = HookSlot(kDoClick, &OnClick);
-    *(void**)&DoStillDown = HookSlot(kDoStillDown, &OnDrag);
-    *(void**)&DoIdle = HookSlot(kDoIdle, &OnIdle);
-    *(void**)&DoGamepad = HookSlot(kDoGamepad, &OnGamepad);
     char text[96];
     sprintf_s(text, "active: calls at %08X and %08X", (DWORD)visibleCall, (DWORD)createCall);
     Log(text);
