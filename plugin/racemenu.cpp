@@ -1,4 +1,6 @@
 // xNVSE plugin for the full-screen race menu. Game addresses: FalloutNV.exe 1.4.0.525, from fnv_decomp.
+#include <algorithm>
+#include <vector>
 #include <windows.h>
 #include <d3d9.h>
 #include <initializer_list>
@@ -139,12 +141,12 @@ static void RestoreFace(const Face& saved, FaceMatrix* face) {
 struct Look {
     Face face;
     DWORD hairColor;
-    void *hair, *eyes, *race, *headParts[8];
+    void *hair, *eyes, *race;
     float hairLength;
     int sex, preset, age, hairPreset;  // the last three are slider values. hairPreset is -1 for "Custom"
 };
 struct Start { bool valid; Face face; DWORD hairColor; int age; };
-struct Step { Look look; Start start; };
+struct Step { Look look; Start start; std::vector<void*> headParts; };
 
 struct History {
     Step steps[32], current;
@@ -154,9 +156,12 @@ struct History {
 
     // Keeps the look from before a change. Changes within half a second are one step, such as a key that is held down.
     void Track(const Step& now, DWORD time) {
-        if (ready && memcmp(&now.look, &current.look, sizeof(Look))) {
+        if (ready && (memcmp(&now.look, &current.look, sizeof(Look)) || now.headParts != current.headParts)) {
             if (!merge || time - changed > 500) {
-                if (count == ARRAYSIZE(steps)) memmove(steps, steps + 1, --count * sizeof(Step));
+                if (count == ARRAYSIZE(steps)) {
+                    std::move(steps + 1, steps + count, steps);
+                    --count;
+                }
                 steps[count++] = current;
             }
             merge = true;
@@ -315,6 +320,12 @@ int main() {
     Check(history.Undo(step) && step.look.age == 1 && !history.Undo(step), "undo to the start");
     for (int i = 0; i < 40; i++) look(i, i * 1000);
     Check(history.count == 32 && history.Undo(step) && step.look.age == 38 && history.steps[0].look.age == 7, "the oldest steps go first");
+    int parts[10] = {};
+    for (int& part : parts) step.headParts.push_back(&part);
+    history.Track(step, 41000);
+    step.headParts.pop_back();
+    history.Track(step, 42000);
+    Check(history.Undo(step) && step.headParts.size() == 10 && step.headParts.back() == &parts[9], "undo a change beyond head part eight");
     Option options[4];
     OptionNode nodes[4];
     OptionList list = {nodes};
@@ -1175,7 +1186,7 @@ static void __cdecl OnResetAllAnswer() {
 // Compares the character with the last frame, so undo also knows the changes that other plugins make.
 static void TrackChanges(RaceSexMenu* menu) {
     static Step now;
-    memset(&now, 0, sizeof now);
+    now.look = {};
     now.start = session.start;
     Look& look = now.look;
     SaveFace(look.face, GetFace(menu->npc));
@@ -1185,9 +1196,9 @@ static void TrackChanges(RaceSexMenu* menu) {
     look.eyes = menu->npc->eyes;
     look.race = GetRace(menu->npc);
     look.sex = GetSex(menu->npc);
-    int parts = 0;
-    for (FormList* part = &menu->npc->headParts; part && parts < ARRAYSIZE(look.headParts); part = part->next)
-        if (part->form) look.headParts[parts++] = part->form;
+    now.headParts.clear();
+    for (FormList* part = &menu->npc->headParts; part; part = part->next)
+        if (part->form) now.headParts.push_back(part->form);
     if (Option* preset = FindOption(menu->lists[2], kPreset)) look.preset = GetValue(preset);
     if (Option* age = FindOption(menu->lists[2], kAge)) look.age = GetValue(age);
     if (Option* preset = FindOption(menu->lists[6], kHairPreset)) {
@@ -1227,8 +1238,7 @@ static void Undo(RaceSexMenu* menu) {
     menu->npc->hairLength = look.hairLength;
     menu->npc->eyes = look.eyes;
     RemoveAll(&menu->npc->headParts);
-    for (int i = ARRAYSIZE(look.headParts); i--;)
-        if (look.headParts[i]) AddHead(&menu->npc->headParts, &look.headParts[i]);
+    for (size_t i = step.headParts.size(); i--;) AddHead(&menu->npc->headParts, &step.headParts[i]);
     if (Option* preset = FindOption(menu->lists[2], kPreset)) SetValue(preset, look.preset);
     if (Option* age = FindOption(menu->lists[2], kAge)) SetValue(age, look.age);
     UpdateFace(menu);
@@ -1288,7 +1298,8 @@ static void KeepStudio() {
 
 static void __fastcall OnCreateLists(RaceSexMenu* menu, void*, int context) {
     session = {};
-    memset(&history, 0, sizeof history);
+    history.count = 0;
+    history.ready = history.merge = false;
     KeepStudio();
     FitScreen();
     LimitZoom();
