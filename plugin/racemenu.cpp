@@ -856,12 +856,13 @@ static IDirect3DSurface9* GetSurface(BYTE* rendered) {  // of a BSRenderedTextur
 // The pause menu can open on top of the race menu and shows the same picture, so it keeps the blur.
 static void* __fastcall OnGetPauseEffect(void* interfaceManager) { return drawing && !IsMenuVisible(kPauseMenu, 0) ? 0 : GetPauseEffect(interfaceManager); }
 
-// At each opening, because Real Time Menus puts its own call here after our plugin has loaded.
+// Wait for the first world view so Real Time Menus can install its hook after plugin load.
 static void HookPauseEffect() {
+    if (GetPauseEffect) return;  // a later hook may already call us
     BYTE* call = (BYTE*)0x0087212D;
     const DWORD target = (DWORD)(call + 5) + *(DWORD*)(call + 1);
     if (*call != 0xE8) return Log("the world stays blurred: the game code is not as expected");
-    if (target == (DWORD)&OnGetPauseEffect) return;
+    if (!target || target == (DWORD)&OnGetPauseEffect) return;
     *(DWORD*)&GetPauseEffect = target;
     Write(call + 1, (DWORD)&OnGetPauseEffect - (DWORD)(call + 5));
     char text[64];
