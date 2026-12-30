@@ -68,7 +68,6 @@ function check(screen) {
   }
 }
 
-const FXC = 'C:/Program Files (x86)/Windows Kits/10/bin/10.0.26100.0/x64/fxc.exe';
 const root = __dirname, dist = path.join(root, 'dist');
 fs.mkdirSync(dist, { recursive: true });
 execFileSync('cmd.exe', ['/c', path.join(root, 'plugin', 'build.bat')], { stdio: 'inherit' });
@@ -80,7 +79,7 @@ for (const dir of ['Meshes/Terminals', 'Shaders/Loose', 'NVSE/Plugins']) fs.mkdi
 // TTW_ShowGeneProjector (Vault 101) opens the menu with RaceSexInterface01
 for (const name of ['NV_reflectron_UI', 'BarberInterface01', 'PlasticSurgeryInterface01', 'RaceSexInterface01']) fs.writeFileSync(path.join(stage, `Meshes/Terminals/${name}.NIF`), screen);
 fs.writeFileSync(path.join(stage, 'Meshes/Terminals/PlayerFaceLights01.NIF'), buildLights());
-execFileSync(FXC, ['/nologo', '/T', 'ps_2_0', '/Fo', path.join(stage, 'Shaders/Loose/ISTV.pso'), path.join(root, 'shaders/ISTV.hlsl')]);
+fs.copyFileSync(path.join(root, 'build/ISTV.pso'), path.join(stage, 'Shaders/Loose/ISTV.pso'));
 fs.copyFileSync(path.join(root, 'build/plugin/Reflectron.dll'), path.join(stage, 'NVSE/Plugins/Reflectron.dll'));
 fs.rmSync(zip, { force: true });
 execFileSync('C:/Windows/System32/tar.exe', ['-a', '-cf', zip, '-C', stage, 'MCM', 'Menus', 'Meshes', 'Shaders', 'NVSE']);
