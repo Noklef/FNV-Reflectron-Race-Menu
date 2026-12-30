@@ -143,7 +143,7 @@ struct Look {
     float hairLength;
     int sex, preset, age, hairPreset;  // the last three are slider values. hairPreset is -1 for "Custom"
 };
-struct Start { bool valid; Face face; DWORD hairColor; };
+struct Start { bool valid; Face face; DWORD hairColor; int age; };
 struct Step { Look look; Start start; };
 
 struct History {
@@ -1112,6 +1112,7 @@ static void SaveStart(RaceSexMenu* menu) {
     session.start.valid = true;
     SaveFace(session.start.face, GetFace(menu->npc));
     session.start.hairColor = menu->npc->hairColor;
+    if (Option* age = FindOption(menu->lists[2], kAge)) session.start.age = GetValue(age);
     SaveStartValues(menu);
 }
 
@@ -1165,6 +1166,8 @@ static void __cdecl OnResetAllAnswer() {
     RaceSexMenu* menu = theMenu;
     if (GetMessageButton() != 1 || !menu || !session.start.valid || menu->active) return;
     RestoreFace(session.start.face, GetFace(menu->npc));
+    // Restore the displayed position only. The saved face already contains the age.
+    if (Option* age = FindOption(menu->lists[2], kAge)) SetValue(age, session.start.age);
     UpdateFace(menu);
     SetHairColor(menu, session.start.hairColor);
 }
