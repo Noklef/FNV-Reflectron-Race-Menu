@@ -573,13 +573,13 @@ static void FitScreen() {
 }
 
 static float background[3] = {0.045f, 0.052f, 0.048f};  // the studio behind the character
+static bool worldHooksReady;  // rendering and the matching close hook must all be installed
 
 // What belongs to one opening of the menu. OnCreateLists resets all of it.
 static struct Session {
     bool animate;            // the MCM settings
     float guiScale;
-    // In Vault 101 the father shows a picture of the grown-up player on the gene projector, so the menu keeps the dark studio.
-    bool atBirth;
+    bool worldEnabled;
     bool cameraReady;
     int view;                // 1 = body, 0 = face
     float placedHeight = -1; // the height for which the character was placed last, or -1
@@ -659,9 +659,11 @@ static void UpdateView(RaceSexMenu* menu, int list) {
     if (!menu->scene || !rendered || rendered->scene != menu->scene || !rendered->camera || !rendered->lights) return;  // not open yet
     if (!session.cameraReady) {
         session.cameraReady = true;
-        session.chair = GetFloat(menu->root, kUser7) >= 2 ? FindBarberChair(rendered->worldPlace) : 0;
-        if (session.chair) Log("sits in the barber chair");
-        session.sitting = session.chair || IsAtBed(rendered->worldPlace);
+        if (session.worldEnabled) {
+            if (GetFloat(menu->root, kUser7) >= 2) session.chair = FindBarberChair(rendered->worldPlace);
+            if (session.chair) Log("sits in the barber chair");
+            session.sitting = session.chair || IsAtBed(rendered->worldPlace);
+        }
         session.seated = 0;
         // The original view is square, but the picture is 4:3, so the character looks too wide. The shift moves the character to
         // the right of the panel and still shows it from the front.
@@ -794,7 +796,7 @@ static void DrawFrom(Camera* camera) {
 // The camera goes through walls and the ground on purpose, so nothing stops it.
 static void DrawWorld(RaceSexMenu* menu) {
     session.inWorld = false;
-    if (session.atBirth || session.failedPictures >= 60) return;
+    if (!session.worldEnabled || session.failedPictures >= 60) return;
     RenderedMenu* rendered = GetRenderedMenu(GetInterface());
     Camera* camera = theSceneGraph ? theSceneGraph->camera : 0;
     Object *scene = menu->scene, *body = GetPlayer3D(thePlayer, false);
@@ -1270,7 +1272,6 @@ static void __fastcall OnCreateLists(RaceSexMenu* menu, void*, int context) {
     LimitZoom();
     HookAnimation();
     HookPanning();
-    HookPauseEffect();
     session.guiScale = min(max(ReadSetting("iGuiScale", 80), 60), 100) / 100.0f;
     SetFloat(menu->root, kUser9, session.guiScale, true);  // the layout uses it to fill the screen
     ScaleMenu(menu);
@@ -1281,9 +1282,12 @@ static void __fastcall OnCreateLists(RaceSexMenu* menu, void*, int context) {
     session.view = context < 2;  // the barber and surgeon start with a face list
     PlaceCharacter(menu);
     menu->zoom = menu->zoomTarget = ViewZoom();
-    session.atBirth = IsAtBirth();
-    if (session.atBirth) Log("birth in Vault 101: keeps the studio");
-    SetFloat(menu->root, kUser7, session.atBirth ? -1 : (float)context, true);
+    const bool atBirth = IsAtBirth();
+    if (atBirth) Log("birth in Vault 101: keeps the studio");
+    session.worldEnabled = worldHooksReady && !atBirth;
+    if (session.worldEnabled) HookPauseEffect();
+    SetFloat(menu->root, kUser3, session.worldEnabled ? 0.0f : -1.0f, true);
+    SetFloat(menu->root, kUser7, (float)context, true);
 }
 
 // ---- Input and updates of the menu ----
@@ -1307,7 +1311,7 @@ static bool ChangeTab(RaceSexMenu* menu, int step) {
     return false;
 }
 
-static bool HasBarButtons(RaceSexMenu* menu) { return !session.atBirth && CurrentList(menu) < 20; }  // like in bar_button.xml
+static bool HasBarButtons(RaceSexMenu* menu) { return session.worldEnabled && CurrentList(menu) < 20; }  // like in bar_button.xml
 
 static void __fastcall OnClick(RaceSexMenu* menu, void*, int id, Tile* tile) {
     if (id == kCameraID) {
@@ -1338,7 +1342,7 @@ static void __fastcall OnDrag(RaceSexMenu* menu, void*, int id, Tile* tile) {
 
 static bool __fastcall OnGamepad(RaceSexMenu* menu, void*, int button, float value) {
     const bool top = IsTopMenuID(kRaceMenu);
-    if (top && (button == kStart || (session.cameraMode && button == kB))) {
+    if (top && ((button == kStart && HasBarButtons(menu)) || (session.cameraMode && button == kB))) {
         OnClick(menu, 0, kCameraID, 0);
         return true;
     }
@@ -1448,6 +1452,7 @@ extern "C" __declspec(dllexport) bool NVSEPlugin_Load(const NVSEInterface*) {
         Write(swapCall + 1, (DWORD)&OnSwap - (DWORD)(swapCall + 5));
         Write(tilesCall + 1, (DWORD)&OnDrawTiles - (DWORD)(tilesCall + 5));
         Write(closeSlot, (DWORD)&OnCloseRendered);
+        worldHooksReady = true;
     } else Log("studio instead of the world: the game code is not as expected");
     *(void**)&DoClick = HookSlot(kDoClick, &OnClick);
     *(void**)&DoStillDown = HookSlot(kDoStillDown, &OnDrag);

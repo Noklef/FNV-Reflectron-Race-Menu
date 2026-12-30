@@ -1,9 +1,9 @@
 <!-- A button in the bottom bar of race_sex_menu.xml. The button sets name, id, string and _x. Not in the panel, so that it stays in camera mode. -->
 <include src="text_box.xml"/>
-<visible>	<!-- not on the pages of Character Preset Menu, and not at the birth in Vault 101 -->
+<visible>	<!-- only in the world, outside Character Preset Menu -->
 	<copy src="io()" trait="user0"/>
 	<lt> 20 </lt>
-	<and> <copy src="io()" trait="user7"/> <gte> 0 </gte> </and>
+	<and> <copy src="io()" trait="user3"/> <gte> 0 </gte> </and>
 </visible>
 <depth> 2 </depth>
 <font> 3 </font>
