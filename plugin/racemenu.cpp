@@ -637,9 +637,13 @@ static struct Session {
     bool worldEnabled;
     bool cameraReady;
     int view;                // 1 = body, 0 = face
+    bool zoomMoving;
+    DWORD lastFrame;
+    float mouseX, mouseY;
     float placedHeight = -1; // the height for which the character was placed last, or -1
     int framesToSettle;      // without animation, a new body still gets some frames to take its pose
     bool cameraMode;
+    struct { float start[3], end[3], zoomTarget, zoom, rotate[3][3]; } beforeCamera;
     FreeView freeView;
     bool sitting;
     void* seated;            // the animation that got the sitting pose
@@ -709,7 +713,7 @@ static void ScaleMenu(RaceSexMenu* menu) {
     Update(model);
 }
 
-static void UpdateView(RaceSexMenu* menu, int list) {
+static void UpdateView(RaceSexMenu* menu, int list, DWORD elapsed) {
     RenderedMenu* rendered = GetRenderedMenu(GetInterface());
     if (!menu->scene || !rendered || rendered->scene != menu->scene || !rendered->camera || !rendered->lights) return;  // not open yet
     if (!session.cameraReady) {
@@ -731,23 +735,19 @@ static void UpdateView(RaceSexMenu* menu, int list) {
         Update(rendered->camera);
         RotatePlayer(menu, -0.5235988f, true);  // the game starts with the character turned by 30 degrees
     }
-    static bool moving;
-    static DWORD last;
-    const DWORD now = GetTickCount(), elapsed = now - last;
-    last = now;
     if (IsGameList(list) && session.view != (list <= 1)) {  // Sex and Race show the body, the other lists the face
         session.view = list <= 1;
         menu->zoomTarget = ViewZoom();
-        moving = true;
+        session.zoomMoving = HasController();
         session.placedHeight = -1;  // also ends panning
     }
     if (PlaceCharacter(menu)) ZoomPlayer(menu, 0, true);
     // With a mouse the game moves the character to zoomTarget. With a controller it does not use zoomTarget.
     if (HasController()) {
-        const float left = menu->zoomTarget - menu->zoom, step = min(elapsed, 100) * 0.002f;
-        if (moving) ZoomPlayer(menu, max(-step, min(step, left)), false);
-        moving = moving && fabsf(left) > step;
-        if (!moving) menu->zoomTarget = menu->zoom;
+        const float left = menu->zoomTarget - menu->zoom, step = elapsed * 0.002f;
+        if (session.zoomMoving) ZoomPlayer(menu, max(-step, min(step, left)), false);
+        session.zoomMoving = session.zoomMoving && fabsf(left) > step;
+        if (!session.zoomMoving) menu->zoomTarget = menu->zoom;
     }
 
     // The lights hang on the scene that turns with the character. Turn them back, so they stay fixed to the camera.
@@ -1072,11 +1072,13 @@ static void HookAnimation() {
 // Camera mode hides the panel and has a camera of its own. Its end brings back the view from before.
 // shortcut: the free camera only works in the world, give it to the camera of the studio if the birth in Vault 101 needs it.
 static void SetCameraMode(RaceSexMenu* menu, bool on) {
-    static struct { float start[3], end[3], zoomTarget, zoom, rotate[3][3]; } before;
+    auto& before = session.beforeCamera;
     session.cameraMode = on;
     SetFloat(menu->root, kUser3, on, true);
     if (!menu->scene) return;  // the scene may have gone away during fallback
     if (on) {
+        session.mouseX = GetMouseX(GetInterface());
+        session.mouseY = GetMouseY(GetInterface());
         memcpy(before.start, menu->start, sizeof before.start);
         memcpy(before.end, menu->end, sizeof before.end);
         memcpy(before.rotate, menu->scene->rotate, sizeof before.rotate);
@@ -1096,17 +1098,14 @@ static void SetCameraMode(RaceSexMenu* menu, bool on) {
 }
 
 // Moves the free camera. The game itself turns the character for a drag to the side or the right stick, and the camera goes around with it.
-static void MoveCamera() {
-    static float lastX, lastY;
-    static DWORD last;
+static void MoveCamera(DWORD elapsed) {
+    if (!session.cameraMode) return;
     void* mouse = GetInterface();
-    const float x = GetMouseX(mouse), y = GetMouseY(mouse), moveX = x - lastX, moveY = y - lastY;
-    const DWORD now = GetTickCount();
-    const float seconds = min(now - last, 100) * 0.001f;
-    lastX = x;
-    lastY = y;
-    last = now;
-    if (!session.cameraMode || !IsTopMenuID(kRaceMenu)) return;
+    const float x = GetMouseX(mouse), y = GetMouseY(mouse), moveX = x - session.mouseX, moveY = y - session.mouseY;
+    const float seconds = elapsed * 0.001f;
+    session.mouseX = x;
+    session.mouseY = y;
+    if (!IsTopMenuID(kRaceMenu)) return;
     void* controls = GetControls(theGame);
     if (GetMouseButton(controls, 1, 0)) session.freeView.Move(moveX, moveY);
     else if (GetMouseButton(controls, 0, 0)) session.freeView.pitch += moveY * 0.006f;
@@ -1480,9 +1479,11 @@ static void __fastcall OnIdle(RaceSexMenu* menu, void*) {
     ShowText(menu, kUser6, hint);
     ShowText(menu, kUser5, CameraButton(HasController(), session.cameraMode));
     ShowText(menu, kUser4, HasController() ? "Y: LIGHT" : "L: LIGHT");
-    MoveCamera();
+    const DWORD now = GetTickCount(), elapsed = session.lastFrame ? min(now - session.lastFrame, 100) : 0;
+    session.lastFrame = now;
+    MoveCamera(elapsed);
     DoIdle(menu);
-    UpdateView(menu, list);
+    UpdateView(menu, list, elapsed);
     session.idleThread = GetCurrentThreadId();
 }
 
