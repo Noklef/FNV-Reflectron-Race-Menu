@@ -1152,6 +1152,7 @@ static void UpdateFace(RaceSexMenu* menu) {
     SyncSliders(menu);
     UpdateHead(menu, 1, 1, 0);
     UpdateBody(menu);
+    SetFlag(menu, 7, false);  // Randomize must ask before replacing a restored face
     SetFlag(menu, 8, false);
     SetFlag(menu, 9, false);
 }
