@@ -3,6 +3,7 @@
 <visible>	<!-- only in the world, outside Character Preset Menu -->
 	<copy src="io()" trait="user0"/>
 	<lt> 20 </lt>
+	<and> <copy src="io()" trait="user0"/> <gte> 0 </gte> </and>
 	<and> <copy src="io()" trait="user3"/> <gte> 0 </gte> </and>
 </visible>
 <depth> 2 </depth>

@@ -30,6 +30,8 @@ static float ScreenScale(float fov, float terminalFov) {
     return 0.5f * tanf(fov * kRadians * terminalFov) / tanf(75 * kRadians * 0.15f);
 }
 
+static bool IsGameList(int list) { return list >= 0 && list < 20; }
+
 // The option list whose tab is lit. The lists 10-18 are the parts of the face, below list 9 (Features).
 static int TabList(int list) { return list >= 10 && list <= 18 ? 9 : list; }
 
@@ -185,7 +187,7 @@ static void WriteHint(char (&text)[200], int list, bool controller, bool cameraM
         strcpy_s(text, controller ? "Right stick: rotate  |  Left stick: move  |  LT/RT: zoom" : "Drag: rotate  |  Right-drag: move  |  Wheel: zoom");
         return;
     }
-    const bool ours = list < 20, sliders = list == 6 || (list >= 10 && ours);
+    const bool ours = IsGameList(list), sliders = list == 6 || (list >= 10 && ours);
     sprintf_s(text, controller ? "%s%s%s%sRight stick: rotate, zoom" : "%s%s%s%sDrag: rotate  |  Wheel: zoom",
               !ours ? "" : controller ? "LT/RT: category  |  " : "Shift + Left/Right: category  |  ",
               sliders ? controller ? "X: reset  |  " : "R: reset  |  " : controller ? "A: select  |  " : "Enter: select  |  ",
@@ -278,6 +280,7 @@ int main() {
     Check(!FindCall(code, sizeof code, target), "two calls");
     Check(fabsf(ScreenScale(75, 0.15f) - 0.5f) < 1e-5f, "scale at 75");
     Check(fabsf(ScreenScale(95, 0.15f) - 0.6374f) < 1e-3f, "scale at 95");  // tan(14.25) / tan(11.25) / 2
+    Check(!IsGameList(-1) && IsGameList(0) && IsGameList(19) && !IsGameList(20), "option list bounds");
     Check(TabList(9) == 9 && TabList(10) == 9 && TabList(18) == 9 && TabList(19) == 19, "tab of a list");
     // A point of the body, as a fraction of its height, must be in the free area between the bars (y 172..796).
     const struct { float zoom, low, high; const char* what; } views[] = {
@@ -732,7 +735,7 @@ static void UpdateView(RaceSexMenu* menu, int list) {
     static DWORD last;
     const DWORD now = GetTickCount(), elapsed = now - last;
     last = now;
-    if (list < 20 && session.view != (list <= 1)) {  // Sex and Race show the body, the other lists the face
+    if (IsGameList(list) && session.view != (list <= 1)) {  // Sex and Race show the body, the other lists the face
         session.view = list <= 1;
         menu->zoomTarget = ViewZoom();
         moving = true;
@@ -1204,7 +1207,7 @@ static void UpdateFace(RaceSexMenu* menu) {
 // Resets the highlighted slider. Preset and Age are left alone: the game does not know their value when the menu opens.
 static void ResetSlider(RaceSexMenu* menu) {
     const int list = CurrentList(menu);
-    if (list >= 20 || !session.start.valid || menu->active) return;
+    if (!IsGameList(list) || !session.start.valid || menu->active) return;
     for (OptionNode* node = menu->lists[list]->head; node; node = node->next) {
         Option* option = node->option;
         if (!GetFloat(option->tile, kUser7)) continue;
@@ -1263,7 +1266,7 @@ static void ClickOption(RaceSexMenu* menu, int list, int type, const void* data)
 
 static void Undo(RaceSexMenu* menu) {
     static Step step;
-    if (menu->active || CurrentList(menu) >= 20) return;
+    if (menu->active || !IsGameList(CurrentList(menu))) return;
     const Look& look = step.look;
     do {  // skips the steps with a race that the menu does not offer
         if (!history.Undo(step)) return;
@@ -1370,9 +1373,15 @@ static void __fastcall OnCreateLists(RaceSexMenu* menu, void*, int context) {
 
 // ---- Input and updates of the menu ----
 
+static bool OpenTab(RaceSexMenu* menu, Tile* tile) {
+    const int list = (int)GetFloat(tile, kUser0);
+    return IsGameList(list) && SetActiveList(menu, list);
+}
+
 // Opens the next visible tab in one direction. Returns false if there is none.
 static bool ChangeTab(RaceSexMenu* menu, int step) {
     const int list = TabList(CurrentList(menu));
+    if (!IsGameList(list)) return false;
     int tab = 0;
     for (; tab < kNumTabs; tab++) {
         Tile* tile = GetChildByID(menu->background, kFirstTabID + tab);
@@ -1382,14 +1391,14 @@ static bool ChangeTab(RaceSexMenu* menu, int step) {
     while ((tab += step) >= 0 && tab < kNumTabs) {
         Tile* tile = GetChildByID(menu->background, kFirstTabID + tab);
         if (!tile || !GetFloat(tile, kVisible)) continue;
-        SetActiveList(menu, (int)GetFloat(tile, kUser0));
+        if (!OpenTab(menu, tile)) continue;
         PlayTileSound(tile, kClickSound);
         return true;
     }
     return false;
 }
 
-static bool HasBarButtons(RaceSexMenu* menu) { return session.worldEnabled && CurrentList(menu) < 20; }  // like in bar_button.xml
+static bool HasBarButtons(RaceSexMenu* menu) { return session.worldEnabled && IsGameList(CurrentList(menu)); }  // like in bar_button.xml
 
 static void __fastcall OnClick(RaceSexMenu* menu, void*, int id, Tile* tile) {
     if (id == kCameraID) {
@@ -1397,7 +1406,7 @@ static void __fastcall OnClick(RaceSexMenu* menu, void*, int id, Tile* tile) {
     } else if (id == kLightID) {
         if (HasBarButtons(menu)) lampLevel = (lampLevel + 1) % ARRAYSIZE(kLampStrength);
     } else if (session.cameraMode && id != kGrabID) return;  // a key for something on the hidden panel
-    else if (tile && id >= kFirstTabID && id < kFirstTabID + kNumTabs) SetActiveList(menu, (int)GetFloat(tile, kUser0));
+    else if (tile && id >= kFirstTabID && id < kFirstTabID + kNumTabs) OpenTab(menu, tile);
     else if (id == kResetID) ResetSlider(menu);
     else if (id == kUndoID) Undo(menu);
     else if (tile && tile == session.resetAll)
@@ -1457,14 +1466,14 @@ static void __fastcall OnIdle(RaceSexMenu* menu, void*) {
     // The lists 3 (Hair) and 4 (Customize) only link to lists that have a tab.
     if (list == 3 || list == 4) SetActiveList(menu, list = list == 3 ? 5 : 9);
     // Character Preset Menu may add lists of its own from 20 up. Leave those alone.
-    if (list < 20 && list != menu->lastList) {
+    if (IsGameList(list) && list != menu->lastList) {
         menu->lastList = list;  // the menu can be finished from every list
         SetFloat(menu->next, kVisible, 1, true);
         SetString(menu->next, kString, textDone, true);
     }
     // Lists with a tab need no back button. On list 0 it belongs to Character Preset Menu.
     // Every frame, because SetActiveList shows it again, also for the list that is already open.
-    if (list && list < 20 && TabList(list) == list) SetFloat(menu->back, kVisible, 0, true);
+    if (list && IsGameList(list) && TabList(list) == list) SetFloat(menu->back, kVisible, 0, true);
     SetFloat(menu->root, kUser8, GetSex(menu->npc) == 1 ? 1.0f : 0.0f, true);
     char hint[200];
     WriteHint(hint, list, HasController(), session.cameraMode);
