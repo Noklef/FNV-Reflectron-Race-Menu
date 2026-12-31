@@ -1,16 +1,23 @@
 # Reflectron - A (Slightly Better) Race Menu
 
-Reflectron replaces the character creation, barber and plastic surgery menus in Fallout: New Vegas. It uses a full-screen layout based on Skyrim's character editor and shows your character in the game world.
+Reflectron replaces the character creation, barber and plastic surgery menus in Fallout: New Vegas with a full-screen editor based on Skyrim's race menu.
 
-Reflectron adds 41 sliders and shows numeric values. Features has 22 new face shape sliders. Skin Tone has 19 more, including controls for eyebrow thickness, eyeshadow and beard shading.
+Your character stays in the game world while you edit. At Sergio's, you can swing the camera around the barber chair to check the back of your haircut.
+
+Reflectron adds 41 sliders and shows the value of each slider as you adjust it. You'll find 22 new face shape sliders under Features and 19 more under Skin Tone, including eyebrow thickness, eyeshadow and beard shading.
+
+## Requirements
+
+- Fallout: New Vegas 1.4.0.525
+- [xNVSE](https://github.com/xNVSE/NVSE/releases)
+- [Shader Loader](https://www.nexusmods.com/newvegas/mods/87814)
+- [Vanilla UI Plus](https://www.moddb.com/mods/vanilla-ui-plus/addons/vanilla-ui-plus-nv)
 
 ## Installation
 
-Requires Fallout: New Vegas 1.4.0.525 on Windows, [xNVSE](https://github.com/xNVSE/NVSE/releases), [Vanilla UI Plus](https://www.moddb.com/mods/vanilla-ui-plus/addons/vanilla-ui-plus-nv) and [Shader Loader](https://www.nexusmods.com/newvegas/mods/87814). The layout supports 16:9 displays.
+Download `Reflectron-<version>.zip` from [Releases](https://github.com/Noklef/FNV-Reflectron-Race-Menu/releases) and install it with Mod Organizer 2. Move Reflectron **below Vanilla UI Plus** in the left pane, then launch the game through xNVSE.
 
-Under **Assets** on the [Releases page](https://github.com/Noklef/FNV-Reflectron-Race-Menu/releases), download `Reflectron-<version>.zip`. Install it with Mod Organizer 2, place Reflectron **below Vanilla UI Plus** in the left pane and launch the game with xNVSE.
-
-To try the menu on an existing character, make a separate save first. Run `ShowRaceMenu`, `ShowBarberMenu` or `ShowPlasticSurgeonMenu` in the console.
+To try it on an existing character, make a separate save first. Open the console and enter `ShowRaceMenu`, `ShowBarberMenu` or `ShowPlasticSurgeonMenu`.
 
 ## Controls
 
@@ -25,19 +32,21 @@ To try the menu on an existing character, make a separate save first. Run `ShowR
 | Toggle camera mode                       | C                    | Start                    |
 | Cycle the light (low, medium, high, off) | L                    | Y                        |
 
-Camera mode hides the panel and allows a full-body view. Left-drag to orbit and right-drag to pan. On a controller, use the right stick to orbit, the left stick to pan and LT / RT to zoom. Leaving camera mode restores the previous view.
+Press C to hide the panel and enter camera mode. You can zoom out to see your whole character, left-drag to orbit and right-drag to pan. Press C again to return to your previous view.
+
+On a controller, use the right stick to orbit, the left stick to pan and LT / RT to zoom in camera mode.
 
 ### Reset and undo
 
-Reset returns a slider to its value when you opened the menu. Changing sex, race or preset sets a new starting point. For Age and Preset changes, use Undo.
+Press Z to undo the last change, even after switching tabs. You can undo up to 32 steps before you close the menu. Edits less than half a second apart count as one step.
 
-On the Face tab, **Randomize** changes face shape and skin tone. **Reset all sliders** restores both, plus age and hair colour. Both options keep the current hairstyle, facial hair and eyes.
+Press R to reset the highlighted slider to the value it had when you opened the menu. Changing sex, race or preset sets a new starting point. For Age and Preset, use Undo.
 
-Undo keeps up to 32 steps until you close the menu. Edits within half a second of each other count as one step.
+On the Face tab, **Randomize** changes face shape and skin tone. **Reset all sliders** restores both, along with age and hair colour. Neither changes your hairstyle, facial hair or eyes.
 
 ## Settings
 
-Use [MCM](https://www.nexusmods.com/newvegas/mods/42507) with [MCM Extender](https://www.nexusmods.com/newvegas/mods/93642) or create `Data\Config\Reflectron.ini` with these defaults.
+You can change the menu size and character animation in [The Mod Configuration Menu](https://www.nexusmods.com/newvegas/mods/42507) with [MCM Extender](https://www.nexusmods.com/newvegas/mods/93642). If you prefer to edit the settings by hand, create `Data\Config\Reflectron.ini` with these defaults.
 
 ```ini
 [General]
@@ -45,19 +54,23 @@ bAnimate=1
 iGuiScale=80
 ```
 
-Set `bAnimate` to `0` to disable animation. Set `iGuiScale` to a percentage from `60` to `100`. Changes apply the next time you open the menu.
+Set `bAnimate` to `0` to keep your character still. The menu scale (`iGuiScale`) ranges from 60 to 100 percent. Lower it to fit more rows on screen. Changes take effect the next time you open the menu.
 
 ## Compatibility
 
-Tested with Tale of Two Wastelands on Begin Again - Plus at 2560×1440, with Character Preset Menu, Real Time Menus and lStewieAl's Tweaks. Standalone New Vegas and controller input are untested.
+I tested Reflectron at 2560×1440 (16:9) with Tale of Two Wastelands. My Begin Again - Plus profile also had Character Preset Menu, Real Time Menus and lStewieAl's Tweaks enabled.
 
-If the old menu appears or clicks miss their targets, check that Reflectron wins file conflicts for `Menus\Chargen\race_sex_menu.xml`, `Shaders\Loose\ISTV.pso` and the meshes in `Meshes\Terminals`.
+I haven't tested other aspect ratios, standalone New Vegas or the controller bindings.
 
-The Vault 101 birth scene uses a dark studio. If the studio appears elsewhere, check `Data\NVSE\Plugins\Reflectron.log` for rendering errors. In MO2, check the Overwrite folder.
+If the old menu appears or clicks land in the wrong place, check MO2's Conflicts tab. Reflectron should win conflicts for `Menus\Chargen\race_sex_menu.xml`, `Shaders\Loose\ISTV.pso` and its meshes in `Meshes\Terminals`.
+
+The dark background at birth in Vault 101 is intentional. If it shows up elsewhere, look for rendering errors in `Data\NVSE\Plugins\Reflectron.log`. MO2 may put the log in Overwrite.
 
 ## Building
 
-Install Node.js, Visual Studio Build Tools with x86 C++ support and a Windows SDK that includes `fxc.exe`. Run `node build.js` from the repository root to build and test the plugin and create `dist\Reflectron.zip`.
+On Windows, install Node.js, Visual Studio Build Tools with x86 C++ support and a Windows SDK that includes `fxc.exe`.
+
+Run `node build.js` from the repository root to build and test the plugin and package the mod as `dist\Reflectron.zip`.
 
 Game addresses from [momusdigital/fnv_decomp](https://github.com/momusdigital/fnv_decomp).
 
