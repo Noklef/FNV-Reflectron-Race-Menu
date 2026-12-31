@@ -13,6 +13,13 @@ Reflectron adds 41 sliders and shows the value of each slider as you adjust it. 
 - [Shader Loader](https://www.nexusmods.com/newvegas/mods/87814)
 - [Vanilla UI Plus](https://www.moddb.com/mods/vanilla-ui-plus/addons/vanilla-ui-plus-nv)
 
+### Optional
+
+To change settings in game, install both mods.
+
+- [The Mod Configuration Menu (MCM)](https://www.nexusmods.com/newvegas/mods/42507)
+- [MCM Extender](https://www.nexusmods.com/newvegas/mods/93642)
+
 ## Installation
 
 Download `Reflectron-<version>.zip` from [Releases](https://github.com/Noklef/FNV-Reflectron-Race-Menu/releases) and install it with Mod Organizer 2. Move Reflectron **below Vanilla UI Plus** in the left pane, then launch the game through xNVSE.
@@ -46,7 +53,7 @@ On the Face tab, **Randomize** changes face shape and skin tone. **Reset all sli
 
 ## Settings
 
-You can change the menu size and character animation in [The Mod Configuration Menu](https://www.nexusmods.com/newvegas/mods/42507) with [MCM Extender](https://www.nexusmods.com/newvegas/mods/93642). If you prefer to edit the settings by hand, create `Data\Config\Reflectron.ini` with these defaults.
+Open **Reflectron** in MCM to adjust the menu size or turn off character animation. You can also edit `Data\Config\Reflectron.ini` directly. If the file doesn't exist, create it with these defaults.
 
 ```ini
 [General]
