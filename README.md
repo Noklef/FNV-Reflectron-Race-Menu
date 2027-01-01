@@ -2,7 +2,7 @@
 
 Reflectron replaces the character creation, barber and plastic surgery menus in Fallout: New Vegas with a full-screen editor based on Skyrim's race menu.
 
-Your character stays in the game world while you edit. At Sergio's, you can swing the camera around the barber chair to check the back of your haircut.
+Your character stays in the game world while you edit. You can swing the camera around to check the back of your haircut.
 
 Reflectron adds 41 sliders and shows the value of each slider as you adjust it. You'll find 22 new face shape sliders under Features and 19 more under Skin Tone, including eyebrow thickness, eyeshadow and beard shading.
 

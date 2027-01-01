@@ -92,14 +92,6 @@ struct FreeView {
     }
 };
 
-// Where the body goes for a barber chair, and the direction in which it looks (second column). The chair's own place is the middle of the chair.
-static void SeatInChair(const float chair[3], float heading, float place[3], float facing[3][3]) {
-    const float s = sinf(heading), c = cosf(heading), turned[3][3] = {{c, s, 0}, {-s, c, 0}, {0, 0, 1}};
-    memcpy(facing, turned, sizeof turned);
-    memcpy(place, chair, 3 * sizeof(float));
-    place[2] -= 33.9f;  // to the floor, from the furniture markers in OfficeChairRuined01.nif
-}
-
 // The opposite of a turn around the vertical axis. The turn can also contain the width of the body. Returns false if there is no turn to read.
 static bool TurnBack(const float turn[3][3], float (&back)[3][3]) {
     const float size = sqrtf(turn[0][0] * turn[0][0] + turn[1][0] * turn[1][0]);
@@ -327,10 +319,6 @@ int main() {
     Check(free.wantedWidth < 60, "wheel up goes nearer");
     free.Zoom(100);
     Check(free.wantedWidth == kNear.halfWidth, "nearest");
-    const float chair[3] = {100, 200, 333.9f};
-    float seat[3], facing[3][3];
-    SeatInChair(chair, 1.5707963f, seat, facing);  // the game counts clockwise from north
-    Check(fabsf(facing[0][1] - 1) < 1e-5f && fabsf(facing[1][1]) < 1e-5f && fabsf(facing[1][0] + 1) < 1e-5f && fabsf(seat[2] - 300) < 1e-3f, "sits in a chair and looks east");
     Check(WorldLens(kNear.halfWidth, 1.2f) == kLens && WorldLens(kFar.halfWidth, 1.2f) == 1.2f, "long lens up close, lens of the game far away");
     static float constant = 0.161f;
     BYTE load[24];
@@ -428,13 +416,6 @@ struct Setting { void* vtable; float value; const char* name; };
 struct FormList { void* form; FormList* next; };
 struct SceneGraph { BYTE pad00[0xAC]; Camera* camera; };
 struct Animation { BYTE pad00[0x128]; void* loadingIdle; };
-struct Reference {  // TESObjectREFR, a person or thing in the world
-    BYTE pad00[4], type, pad05[3];
-    DWORD flags;            // 0x08
-    BYTE pad0C[0x24 - 0x0C];
-    float turn[3], place[3], scale;  // 0x24, 0x30. turn[2] is the heading
-    void* room;             // 0x40
-};
 struct Npc {  // TESNPC
     BYTE pad000[0x1B8];
     void* hair;             // 0x1B8
@@ -465,7 +446,6 @@ struct RaceSexMenu {
 };
 static_assert(offsetof(Light, place) == 0x58 && offsetof(Light, strength) == 0xC4 && offsetof(Light, radius) == 0xE0, "layout");
 static_assert(offsetof(Object, parent) == 0x18 && offsetof(Object, rotate) == 0x34 && offsetof(Object, worldTranslate) == 0x8C, "layout");
-static_assert(offsetof(Reference, turn) == 0x24 && offsetof(Reference, place) == 0x30 && offsetof(Reference, room) == 0x40, "layout");
 static_assert(offsetof(Npc, hair) == 0x1B8 && offsetof(Npc, eyes) == 0x1C0 && offsetof(Npc, hairColor) == 0x1D8 && offsetof(Npc, headParts) == 0x1DC, "layout");
 static_assert(offsetof(Camera, frustum) == 0xDC && offsetof(RenderedMenu, worldPlace) == 0x110, "layout");
 static_assert(offsetof(RaceSexMenu, back) == 0x88 && offsetof(RaceSexMenu, start) == 0xA0 && offsetof(RaceSexMenu, dragX) == 0xB8 && offsetof(RaceSexMenu, active) == 0xC4 && offsetof(Object, scale) == 0x64 && offsetof(RaceSexMenu, npc) == 0xD8 && offsetof(RaceSexMenu, lastList) == 0x120, "layout");
@@ -545,8 +525,6 @@ static const auto PlayGroup = (void*(__thiscall*)(void*, WORD, int, int, int))0x
 static const auto LoadIdle = (void(__thiscall*)(void*, void*, void*, int))0x00498030;  // Animation::SpecialIdleReplace. The game seats actors with it
 static const auto AddLoadedIdle = (bool(__thiscall*)(void*))0x00498170;
 static const auto GetStage = (bool(__cdecl*)(void*, void* quest, void*, double*))0x0059E420;  // Script::GetStageConditionFunction
-// TESObjectREFR::HasFreeMarker, true = also seats that someone is on the way to
-static const auto HasFreeSeat = (bool(__thiscall*)(void*, bool))0x00568260;
 static const auto LookupForm = (void*(__cdecl*)(DWORD))0x004839C0;
 static const auto ProcessLighting = (void(__thiscall*)(void*))0x00B5FD60;  // ShadowSceneNode::ProcessQueuedLights
 static const auto CreateLight = (Light*(__cdecl*)())0x00A7D6E0;                 // NiPointLight::CreateObject
@@ -571,7 +549,7 @@ static void(__thiscall* CloseRendered)(RenderedMenu*);
 
 // Variables of the game.
 static RaceSexMenu*& theMenu = *(RaceSexMenu**)0x011DA634;
-static Reference*& thePlayer = *(Reference**)0x011DEA3C;
+static void*& thePlayer = *(void**)0x011DEA3C;
 static void*& theGame = *(void**)0x011DEA0C;                  // Main
 static void*& theWorld = *(void**)0x011DEA10;                 // TES
 static SceneGraph*& theSceneGraph = *(SceneGraph**)0x011DEB7C;  // of the world
@@ -647,7 +625,6 @@ static struct Session {
     FreeView freeView;
     bool sitting;
     void* seated;            // the animation that got the sitting pose
-    Reference* chair;        // the barber chair in which the character sits, or 0
     bool inWorld;            // the world picture is ready
     bool copyFailed;         // switch to the studio at the next main-thread update
     DWORD idleThread;        // the thread that updated the menu in this frame. It is a worker thread while the game is not paused
@@ -660,20 +637,6 @@ static const float kBedside[3] = {2257.04f, 2318.22f, 7360};  // VCG01PlayerStar
 // From there to the edge of the bed, in world directions. The mattress is 4 higher than a chair.
 static const float kSeat[3] = {28, 28, 4};
 static const float kSitDrop = 31.4f;                          // how much lower the head is than that of a standing character
-
-// The chair of the barber in front of the player, if nobody sits in it.
-// shortcut: only the two barbers of the game with a chair, search the room for one if mods with barber chairs need it.
-static Reference* FindBarberChair(const float place[3]) {
-    for (DWORD id : {0x001175DB, 0x06054E81}) {  // Sergio in Freeside, Snowflake in Underworld. TTW always loads Fallout3.esm as 06
-        Reference* found = (Reference*)LookupForm(id);
-        if (!found || found->type != 0x3A || found->flags & 0x820) continue;  // an object in the world, not deleted or disabled
-        if (found->room != thePlayer->room) continue;
-        const float* at = found->place;
-        const float x = at[0] - place[0], y = at[1] - place[1], z = at[2] - place[2];
-        if (x * x + y * y + z * z < 300 * 300 && HasFreeSeat(found, true)) return found;
-    }
-    return 0;
-}
 
 static bool IsAtBed(const float place[3]) {
     return fabsf(place[0] - kBedside[0]) < 1 && fabsf(place[1] - kBedside[1]) < 1 && fabsf(place[2] - kBedside[2]) < 1;
@@ -718,11 +681,7 @@ static void UpdateView(RaceSexMenu* menu, int list, DWORD elapsed) {
     if (!menu->scene || !rendered || rendered->scene != menu->scene || !rendered->camera || !rendered->lights) return;  // not open yet
     if (!session.cameraReady) {
         session.cameraReady = true;
-        if (session.worldEnabled) {
-            if (GetFloat(menu->root, kUser7) >= 2) session.chair = FindBarberChair(rendered->worldPlace);
-            if (session.chair) Log("sits in the barber chair");
-            session.sitting = session.chair || IsAtBed(rendered->worldPlace);
-        }
+        session.sitting = session.worldEnabled && IsAtBed(rendered->worldPlace);
         session.seated = 0;
         // The original view is square, but the picture is 4:3, so the character looks too wide. The shift moves the character to
         // the right of the panel and still shows it from the front.
@@ -792,9 +751,8 @@ static void UpdateLamp(const float place[3], const float rotate[3][3]) {
     else AddLight(world, lamp, true);
 }
 
-// Where the body goes in the world, and the direction in which it looks (second column).
+// Only Doc Mitchell's bed needs a position offset.
 static void FindPlace(const RenderedMenu* rendered, float (&place)[3], float (&facing)[3][3]) {
-    if (session.chair) return SeatInChair(session.chair->place, session.chair->turn[2], place, facing);
     for (int i = 0; i < 3; i++) place[i] = rendered->worldPlace[i] + (session.sitting ? kSeat[i] : 0);
     memcpy(facing, rendered->worldRotate, sizeof facing);
 }
@@ -947,7 +905,6 @@ static void StopWorldView() {
         session.framesToSettle = kFramesToSettle * 6;
     }
     session.sitting = false;
-    session.chair = 0;
     if (lamp && session.worldEnabled) RemoveLight(GetSceneNode(0), lamp);
     session.worldEnabled = false;
     session.inWorld = false;
