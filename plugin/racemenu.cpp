@@ -30,6 +30,8 @@ static float ScreenScale(float fov, float terminalFov) {
     return 0.5f * tanf(fov * kRadians * terminalFov) / tanf(75 * kRadians * 0.15f);
 }
 
+static float GuiScale(int percent) { return min(max(percent, 20), 100) / 100.0f; }
+
 static bool IsGameList(int list) { return list >= 0 && list < 20; }
 
 // The option list whose tab is lit. The lists 10-18 are the parts of the face, below list 9 (Features).
@@ -272,6 +274,8 @@ int main() {
     Check(!FindCall(code, sizeof code, target), "two calls");
     Check(fabsf(ScreenScale(75, 0.15f) - 0.5f) < 1e-5f, "scale at 75");
     Check(fabsf(ScreenScale(95, 0.15f) - 0.6374f) < 1e-3f, "scale at 95");  // tan(14.25) / tan(11.25) / 2
+    Check(GuiScale(0) == 0.2f && GuiScale(20) == 0.2f && GuiScale(120) == 1.0f, "GUI scale limits");
+    Check(GuiScale(50) == 0.5f && GuiScale(80) == 0.8f && GuiScale(100) == 1.0f, "GUI scale percentages");
     Check(!IsGameList(-1) && IsGameList(0) && IsGameList(19) && !IsGameList(20), "option list bounds");
     Check(TabList(9) == 9 && TabList(10) == 9 && TabList(18) == 9 && TabList(19) == 19, "tab of a list");
     // A point of the body, as a fraction of its height, must be in the free area between the bars (y 172..796).
@@ -1309,7 +1313,7 @@ static void __fastcall OnCreateLists(RaceSexMenu* menu, void*, int context) {
     LimitZoom();
     HookAnimation();
     HookPanning();
-    session.guiScale = min(max(ReadSetting("iGuiScale", 80), 60), 100) / 100.0f;
+    session.guiScale = GuiScale(ReadSetting("iGuiScale", 80));
     SetFloat(menu->root, kUser9, session.guiScale, true);  // the layout uses it to fill the screen
     ScaleMenu(menu);
     CreateLists(menu, context);

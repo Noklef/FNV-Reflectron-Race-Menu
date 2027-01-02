@@ -27,7 +27,7 @@
 					"suffix": "%",
 					"mouse": "The size of the text, lists and buttons in the race menu. A change works the next time the race menu opens.",
 					"vars": [ { "configINI": "General:iGuiScale", "default": 80 } ],
-					"scale": { "valueDecimal": 0, "valueIncrement": 5, "valueMin": 60, "valueMax": 100, "suffix": "%" }
+					"scale": { "valueDecimal": 0, "valueIncrement": 5, "valueMin": 20, "valueMax": 100, "suffix": "%" }
 				}
 			}
 		}

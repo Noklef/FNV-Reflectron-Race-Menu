@@ -61,7 +61,7 @@ bAnimate=1
 iGuiScale=80
 ```
 
-Set `bAnimate` to `0` to keep your character still. The menu scale (`iGuiScale`) ranges from 60 to 100 percent. Lower it to fit more rows on screen. Changes take effect the next time you open the menu.
+Set `bAnimate` to `0` to keep your character still. The menu scale (`iGuiScale`) ranges from 20 to 100 percent. Lower it to fit more rows on screen. Changes take effect the next time you open the menu.
 
 ## Compatibility
 

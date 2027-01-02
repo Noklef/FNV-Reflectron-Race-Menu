@@ -10,7 +10,7 @@ The plugin passes three values to the root menu tile.
 | --- | --- |
 | `user7` | Menu type. 0 and 1 open the full editor, 2 opens the barber menu and 3 opens the surgeon menu. |
 | `user8` | Character sex. 0 for male, 1 for female. |
-| `user9` | Interface scale. 0.6 to 1.0, with a default of 0.8. |
+| `user9` | Interface scale. 0.2 to 1.0, with a default of 0.8. |
 
 The [build script](build.js) generates a full-screen mesh for each terminal model. The replacement [shader](shaders/ISTV.hlsl) and the mouse coordinates in `FORenderedMenu::Pick` must use the same screen area or clicks will miss their targets.
 
